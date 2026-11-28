@@ -43,7 +43,7 @@ extern void unexcept(ecodes e) {
 		unlink(estack->data.name);
 		break;
 	case eFd:
-		close(estack->data.fd);
+		rc_close(estack->data.fd);
 		break;
 	}
 	estack = estack->prev;
@@ -62,7 +62,17 @@ extern void unexcept(ecodes e) {
    call (for $*) or a local assignment).
 */
 
+#ifdef __human68k__
+/* extern void cleanup_subshells(void); */
+#endif
+
 extern void rc_raise(ecodes e) {
+#ifdef __human68k__
+	/* エラーやシグナル割り込みでジャンプする前に、退避中の FD とサブシェル状態を復元する */
+	if (e == eError) {
+		undoredirs_all();
+	}
+#endif
 	if (e == eError && rc_pid != getpid())
 		exit(1); /* child processes exit on an error/signal */
 	for (; estack != NULL; estack = estack->prev)
@@ -86,7 +96,7 @@ extern void rc_raise(ecodes e) {
 				unlink(estack->data.name);
 				break;
 			case eFd:
-				close(estack->data.fd);
+				rc_close(estack->data.fd);
 				break;
 			}
 		} else {
@@ -119,6 +129,38 @@ extern bool outstanding_cmdarg() {
 	return estack->e == eFifo || estack->e == eFd;
 }
 
+#ifdef __human68k__
+/* except.c に追加・変更 */
+static Estack *cmdarg_fence = NULL;
+
+extern Estack *set_cmdarg_fence(Estack *new_fence) {
+	Estack *old = cmdarg_fence;
+	cmdarg_fence = new_fence;
+	return old;
+}
+
+extern Estack *get_estack(void) {
+	return estack;
+}
+
+extern void pop_cmdarg(bool remove) {
+	for (; estack != NULL && estack != cmdarg_fence; estack = estack->prev)
+		switch (estack->e) {
+		case eFifo:
+			if (remove) {
+				unlink(estack->data.name);
+				efree(estack->data.name);
+			}
+			break;
+		case eFd:
+			if (remove)
+				rc_close(estack->data.fd);
+			break;
+		default:
+			return;
+		}
+}
+#else
 extern void pop_cmdarg(bool remove) {
 	for (; estack != NULL; estack = estack->prev)
 		switch (estack->e) {
@@ -128,12 +170,13 @@ extern void pop_cmdarg(bool remove) {
 			break;
 		case eFd:
 			if (remove)
-				close(estack->data.fd);
+				rc_close(estack->data.fd);
 			break;
 		default:
 			return;
 		}
 }
+#endif
 
 /* exception handlers */
 
