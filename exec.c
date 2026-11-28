@@ -4,7 +4,9 @@
 
 #include <errno.h>
 #include <signal.h>
+#ifndef __human68k__
 #include <termios.h>
+#endif
 #include <unistd.h>
 
 #include "wait.h"
@@ -12,6 +14,11 @@
 #if HASH_BANG
 #else
 #include "execve.c"
+#endif
+
+#ifdef __human68k__
+#include "spawn.h"
+/* #include "stdio.h" */
 #endif
 
 /*
@@ -26,9 +33,12 @@ extern void exec(List *s, bool parent) {
 	builtin_t *b;
 	char *path = NULL;
 	bool didfork, returning, saw_exec, saw_builtin;
+#ifndef __human68k__
 	struct termios t;
+#endif
 	av = list2array(s, dashex);
 	saw_builtin = saw_exec = FALSE;
+
 	do {
 		if (*av == NULL	|| isabsolute(*av))
 			b = NULL;
@@ -64,6 +74,9 @@ extern void exec(List *s, bool parent) {
 		if (path == NULL && *av != NULL) { /* perform null commands for redirections */
 			set(FALSE);
 			redirq = NULL;
+#ifdef __human68k__
+			pop_cmdarg(TRUE);
+#endif
 			if (parent)
 				return;
 			rc_exit(1);
@@ -75,16 +88,24 @@ extern void exec(List *s, bool parent) {
 	   If the fifoq is nonnull, then it must be emptied at the end so we
 	   must fork no matter what.
 	 */
+#ifdef __human68k__
+	pid = 0;
+	didfork = FALSE;
+#else
 	if ((parent && (b == NULL || redirq != NULL)) || outstanding_cmdarg()) {
-		if (interactive)
+		if (interactive) {
 			tcgetattr(0, &t);
+		}
+
 		pid = rc_fork();
 		didfork = TRUE;
 	} else {
 		pid = 0;
 		didfork = FALSE;
 	}
+#endif
 	returning = (!didfork && parent);
+
 	switch (pid) {
 	case -1:
 		uerror("fork");
@@ -93,18 +114,47 @@ extern void exec(List *s, bool parent) {
 	case 0:
 		if (!returning)
 			setsigdefaults(FALSE);
+#ifndef __human68k__
 		pop_cmdarg(FALSE);
+#endif
+#ifdef __human68k__
+		savedirs();
+#endif
 		doredirs();
 
-		/* null commands performed for redirections */
+/* null commands performed for redirections */
 		if (*av == NULL || b != NULL) {
 			if (b != NULL)
 				(*b)(av);
+#ifdef __human68k__
+			undoredirs();
+			pop_cmdarg(TRUE);
+			return;
+#else
 			if (returning)
 				return;
+
 			rc_exit(getstatus());
+#endif
 		}
+/* on human68k,  must use spawnve() */
+#ifdef __human68k__
+		{
+			int ret = spawnve(P_WAIT, path, (char * const *) av, (char * const *) ev);
+			undoredirs();
+			if (ret < 0) {
+				uerror(*av);
+				setstatus(-1, 1);
+			} else {
+				setstatus(-1, ret);
+			}
+			sigchk();
+			pop_cmdarg(TRUE);
+			return;
+		}
+#else
 		rc_execve(path, av, ev);
+#endif
 
 #ifdef DEFAULTINTERP
 		if (errno == ENOEXEC) {
@@ -120,8 +170,11 @@ extern void exec(List *s, bool parent) {
 	default:
 		redirq = NULL;
 		rc_wait4(pid, &stat, TRUE);
-		if (interactive && WIFSIGNALED(stat))
+		if (interactive && WIFSIGNALED(stat)) {
+#ifndef __human68k__
 			tcsetattr(0, TCSANOW, &t);
+#endif
+		}
 		setstatus(-1, stat);
 		/*
 		   There is a very good reason for having this weird
