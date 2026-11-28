@@ -194,6 +194,10 @@ extern char *compl_builtin(const char *, int);
 /* except.c */
 extern bool nl_on_intr;
 extern bool outstanding_cmdarg(void);
+#ifdef __human68k__
+extern Estack *set_cmdarg_fence(Estack *);
+extern Estack *get_estack(void);
+#endif
 extern void pop_cmdarg(bool);
 extern void rc_raise(ecodes);
 extern void except(ecodes, Edata, Estack *);
@@ -308,6 +312,7 @@ extern void restoreblock(Block *);
 extern int rc_open(const char *, redirtype);
 extern bool makeblocking(int);
 extern bool makesamepgrp(int);
+extern int rc_close(int);
 
 /* print.c */
 /*
@@ -345,7 +350,14 @@ extern struct Jbwrap rl_buf;
 
 /* redir.c */
 extern void doredirs(void);
-
+#ifdef __human68k__
+extern void savedirs(void);
+extern void undoredirs(void);
+extern void undoredirs_all(void);
+extern int push_tmp_redir(int, char **);
+extern int push_file_redir(int, const char *);
+extern char *detach_top_tmpfile(void);
+#endif
 
 /* signal.c */
 extern void initsignal(void);
@@ -377,6 +389,10 @@ extern pid_t rc_wait(int *);
 extern Jbwrap slowbuf;
 extern volatile sig_atomic_t slow;
 
+#elif defined(__human68k__)
+extern int rc_read(int, char *, size_t);
+#define rc_wait wait
+
 #else /* HAVE_RESTARTABLE_SYSCALLS */
 
 #define rc_read read
@@ -397,6 +413,10 @@ extern int starstrcmp(const void *, const void *);
 extern void pr_error(char *, int);
 extern void panic(char *);
 extern void uerror(char *);
+#ifdef __human68k__
+extern int rc_dup(int);
+extern int rc_dup2(int, int);
+#endif 
 
 /* wait.c */
 extern pid_t rc_fork(void);
