@@ -5,6 +5,10 @@
 #include <errno.h>
 #include <locale.h>
 
+#ifdef __human68k__
+#include <ctype.h>
+#endif
+
 #include "input.h"
 #include "version.h"
 
@@ -102,6 +106,40 @@ quitopts:
 	inithandler();
 
 	if (dashell) {
+#ifdef __human68k__
+		List *home = varlookup("home");
+		if (home != NULL && home->w != NULL && *home->w != '\0') {
+			char *rcrc;
+			int fd;
+			size_t hlen = strlen(home->w);
+			const char *suffix;
+
+			if (home->w[hlen - 1] == '/' || home->w[hlen - 1] == '\\') {
+				suffix = ".rcrc";
+			} else if (hlen >= 3 && isalpha((unsigned char)home->w[0]) &&
+			           home->w[1] == ':' && home->w[2] == '\\') {
+				suffix = "\\.rcrc";
+			} else {
+				suffix = "/.rcrc";
+			}
+
+			rcrc = concat(home, word((char *)suffix, NULL))->w;
+			fd = rc_open(rcrc, rFrom);
+			if (fd == -1) {
+				if (errno != ENOENT)
+					uerror(rcrc);
+			} else {
+				bool push_interactive;
+
+				pushfd(fd);
+				push_interactive = interactive;
+				interactive = FALSE;
+				doit(TRUE);
+				interactive = push_interactive;
+				rc_close(fd);
+			}
+		}
+#else
 		char *rcrc;
 		int fd;
 
@@ -118,8 +156,9 @@ quitopts:
 			interactive = FALSE;
 			doit(TRUE);
 			interactive = push_interactive;
-			close(fd);
+			rc_close(fd);
 		}
+#endif
 	}
 	environ = makeenv();
 	setlocale(LC_CTYPE, "");
@@ -162,5 +201,5 @@ static void assigndefault(char *name,...) {
 static void checkfd(int fd, enum redirtype r) {
 	int new = rc_open("/dev/null", r);
 	if (new != fd && new != -1)
-		close(new);
+		rc_close(new);
 }
