@@ -4,8 +4,13 @@
 
 #include "input.h"
 
+#ifdef __human68k__
+static void semicolonassign(char *, List *, bool);
+static void listassign2(char *, List *, bool);
+#else
 static void colonassign(char *, List *, bool);
 static void listassign(char *, List *, bool);
+#endif
 static int hasalias(char *);
 
 static char *const aliases[] = {
@@ -145,6 +150,18 @@ extern void starassign(char *dollarzero, char **a, bool stack) {
 
 /* (ugly name, huh?) assign a colon-separated value to a variable (e.g., PATH) from a List (e.g., path) */
 
+#ifdef __human68k__
+static void semicolonassign(char *name, List *def, bool stack) {
+	List dud;
+	if (def == NULL) {
+		varassign(name, NULL, stack);
+		return;
+	}
+	dud.w = nprint("%-L", def, ";");
+	dud.n = NULL;
+	varassign(name, &dud, stack);
+}
+#else
 static void colonassign(char *name, List *def, bool stack) {
 	List dud;
 	if (def == NULL) {
@@ -155,9 +172,32 @@ static void colonassign(char *name, List *def, bool stack) {
 	dud.n = NULL;
 	varassign(name, &dud, stack);
 }
+#endif
 
 /* assign a List variable (e.g., path) from a colon-separated string (e.g., PATH) */
 
+#ifdef __human68k__
+static void listassign2(char *name, List *def, bool stack) {
+	List *val, *r;
+	char *v, *w;
+	if (def == NULL) {
+		varassign(name, NULL, stack);
+		return;
+	}
+	v = def->w;
+	r = val = nnew(List);
+	while ((w = strchr(v, ';')) != NULL) {
+		*w = '\0';
+		r->w = ncpy(v);
+		*w = ';';
+		v = w + 1;
+		r = r->n = nnew(List);
+	}
+	r->w = ncpy(v);
+	r->n = NULL;
+	varassign(name, val, stack);
+}
+#else
 static void listassign(char *name, List *def, bool stack) {
 	List *val, *r;
 	char *v, *w;
@@ -178,6 +218,7 @@ static void listassign(char *name, List *def, bool stack) {
 	r->n = NULL;
 	varassign(name, val, stack);
 }
+#endif
 
 /* check to see if a particular variable is aliased; return -1 on failure, or the index */
 
@@ -193,7 +234,11 @@ static int hasalias(char *name) {
 
 extern void alias(char *name, List *s, bool stack) {
 	static void (*vectors[])(char *, List *, bool) = {
+#ifdef __human68k__
+		varassign, varassign, semicolonassign, listassign2, semicolonassign, listassign2
+#else
 		varassign, varassign, colonassign, listassign, colonassign, listassign
+#endif
 	};
 	int i = hasalias(name);
 	if (i != -1)
