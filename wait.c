@@ -17,6 +17,14 @@ static struct Pid {
 } *plist = NULL;
 
 extern pid_t rc_fork() {
+#ifdef __human68k__
+	/* 
+	   Human68K 向け: fork は失敗させず、常に 0 (子プロセス扱い) を返す。
+	   これにより、シェル内のあらゆる場所にある fork 分岐が
+	   そのままスムーズに後続の exec 処理へと進むようになります。
+	*/
+	return 0;
+#else
 	Pid *new;
 	struct Pid *p, *q;
 	pid_t pid = fork();
@@ -48,6 +56,7 @@ extern pid_t rc_fork() {
 		plist = new;
 		return pid;
 	}
+#endif
 }
 
 static int markwaiting(pid_t pid, bool clear) {
