@@ -5,7 +5,9 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <errno.h>
+#ifndef __human68k__
 #include <termios.h>
+#endif
 #include <unistd.h>
 
 #include "wait.h"
@@ -181,7 +183,7 @@ extern void assign(List *s1, List *s2, bool stack) {
 static List *bqinput(List *ifs, int fd) {
 	char *end, *bufend, *s;
 	List *r, *top, *prev;
-	size_t remain, bufsize;
+	size_t remain;
 	char isifs[256];
 	int n, state; /* a simple FSA is used to read in data */
 
@@ -189,9 +191,13 @@ static List *bqinput(List *ifs, int fd) {
 	for (isifs['\0'] = TRUE; ifs != NULL; ifs = ifs->n)
 		for (s = ifs->w; *s != '\0'; s++)
 			isifs[*(unsigned char *)s] = TRUE;
-	remain = bufsize = BUFSIZE;
+#ifdef __human68k__
+	/* Human68k の外部コマンドが出力する CR(\r) も区切りとして扱う */
+	isifs['\r'] = TRUE;
+#endif
+	remain = BUFSIZE;
 	top = r = nnew(List);
-	r->w = end = nalloc(bufsize + 1);
+	r->w = end = nalloc(remain + 1);
 	r->m = NULL;
 	state = 0;
 	prev = NULL;
@@ -199,18 +205,19 @@ static List *bqinput(List *ifs, int fd) {
 	while (1) {
 		if (remain == 0) { /* is the string bigger than the buffer? */
 			size_t m = end - r->w;
+			size_t new_cap = BUFSIZE;
 			char *buf;
-			while (bufsize < m + BUFSIZE)
-				bufsize *= 2;
-			buf = nalloc(bufsize + 1);
+			while (new_cap < m + BUFSIZE)
+				new_cap *= 2;
+			buf = nalloc(new_cap + 1);
 			memcpy(buf, r->w, m);
 			r->w = buf;
 			end = &buf[m];
-			remain = bufsize - m;
+			remain = new_cap - m;
 		}
 		if ((n = rc_read(fd, end, remain)) <= 0) {
 			if (n == 0)
-	/* break */		break;
+				break;
 			else if (errno == EINTR)
 				return NULL; /* interrupted, wait for subproc */
 			else {
@@ -232,7 +239,7 @@ static List *bqinput(List *ifs, int fd) {
 					*end = '\0';
 					prev = r;
 					r = r->n = nnew(List);
-					r->w = end+1;
+					r->w = end + 1;
 					r->m = NULL;
 				}
 			}
@@ -250,6 +257,44 @@ static List *bqinput(List *ifs, int fd) {
 }
 
 static List *backq(Node *ifs, Node *n) {
+#ifdef __human68k__
+	List *bq;
+	Rq *save_redirq;
+	char *tmppath = NULL;
+	int fd, sp;
+
+	if (n == NULL)
+		return NULL;
+
+	if (push_tmp_redir(1, &tmppath) < 0) {
+		uerror("backquote temp");
+		rc_error(NULL);
+	}
+
+	save_redirq = redirq;
+	redirq = NULL;
+	walk(n, FALSE);
+	redirq = save_redirq;
+
+	/* 以前はここでflush()していたが、fprint は即時 writeall するため flush は不要 */
+	sp = getstatus();
+
+	/* undoredirs() を呼ぶと tmppath が unlink されてしまうため、先に読み取り用で開く */
+	fd = rc_open(tmppath, rFrom);
+	undoredirs();
+
+	if (fd < 0) {
+		uerror("backquote read");
+		rc_error(NULL);
+	}
+
+	bq = bqinput(glom(ifs), fd);
+	rc_close(fd);
+
+	varassign("bqstatus", word(strstatus(sp), NULL), FALSE);
+	sigchk();
+	return bq;
+#else
 	int p[2], sp;
 	pid_t pid;
 	List *bq;
@@ -260,25 +305,28 @@ static List *backq(Node *ifs, Node *n) {
 		uerror("pipe");
 		rc_error(NULL);
 	}
-	if (interactive)
+	if (interactive) {
 		tcgetattr(0, &t);
+	}
 	if ((pid = rc_fork()) == 0) {
 		mvfd(p[1], 1);
-		close(p[0]);
+		rc_close(p[0]);
 		redirq = NULL;
 		walk(n, FALSE);
 		exit(getstatus());
 	}
-	close(p[1]);
+	rc_close(p[1]);
 	bq = bqinput(glom(ifs), p[0]);
-	close(p[0]);
+	rc_close(p[0]);
 	rc_wait4(pid, &sp, TRUE);
-	if (interactive && WIFSIGNALED(sp))
+	if (interactive && WIFSIGNALED(sp)) {
 		tcsetattr(0, TCSANOW, &t);
+	}
 	setstatus(-1, sp);
 	varassign("bqstatus", word(strstatus(sp), NULL), FALSE);
 	sigchk();
 	return bq;
+#endif
 }
 
 extern void qredir(Node *n) {
@@ -295,7 +343,53 @@ extern void qredir(Node *n) {
 	next->n = NULL;
 }
 
-#if HAVE_DEV_FD || HAVE_PROC_SELF_FD
+#ifdef __human68k__
+static List *mkcmdarg(Node *n) {
+	List *ret;
+	Edata efifo;
+	Estack *e, *old_fence;
+	Rq *save_redirq;
+	char *tmppath = NULL;
+
+	/* 出力方向 (>{cmd}) は並列実行が必要なため Human68k では非対応 */
+	if (n->u[0].i != rFrom) {
+		rc_error("output command arguments are not supported");
+		return NULL;
+	}
+
+	if (push_tmp_redir(1, &tmppath) < 0) {
+		uerror("cmdarg temp");
+		rc_error(NULL);
+	}
+	/* undoredirs() で自動削除されないよう、この関数のローカル変数に所有権を移す */
+	tmppath = detach_top_tmpfile();
+
+	/* 内側のコマンド実行時の pop_cmdarg() が、それ以前に作成済みの eFifo を消さないよう保護 */
+	old_fence = set_cmdarg_fence(get_estack());
+
+	save_redirq = redirq;
+	redirq = NULL;
+	walk(n->u[2].p, FALSE);
+	redirq = save_redirq;
+
+	set_cmdarg_fence(old_fence);
+
+	/* 標準出力を元に戻す（tmppath は detach 済みなのでディスク上に残る） */
+	undoredirs();
+
+	/* コマンド完了後またはエラー時に pop_cmdarg() で自動削除されるよう eFifo に登録 */
+	e = enew(Estack);
+	efifo.name = tmppath;
+	except(eFifo, efifo, e);
+
+	ret = nnew(List);
+	ret->w = tmppath;
+	ret->m = NULL;
+	ret->n = NULL;
+	return ret;
+}
+
+#elif HAVE_DEV_FD || HAVE_PROC_SELF_FD
 static List *mkcmdarg(Node *n) {
 	char *name;
 	List *ret = nnew(List);
@@ -310,7 +404,7 @@ static List *mkcmdarg(Node *n) {
 		setsigdefaults(FALSE);
 		if (mvfd(p[n->u[0].i == rFrom], n->u[0].i == rFrom) < 0) /* stupid hack */
 			exit(1);
-		close(p[n->u[0].i != rFrom]);
+		rc_close(p[n->u[0].i != rFrom]);
 		redirq = NULL;
 		walk(n->u[2].p, FALSE);
 		exit(getstatus());
@@ -324,7 +418,7 @@ static List *mkcmdarg(Node *n) {
 
 	efd.fd = p[n->u[0].i != rFrom];
 	except(eFd, efd, e);
-	close(p[n->u[0].i == rFrom]);
+	rc_close(p[n->u[0].i == rFrom]);
 	ret->w = name;
 	ret->m = NULL;
 	ret->n = NULL;
