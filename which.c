@@ -31,6 +31,7 @@ static GETGROUPS_T *gidset;
 
 /* determine whether gid lies in gidset */
 
+#ifndef __human68k__
 static int ingidset(gid_t g) {
 	int i;
 	for (i = 0; i < ngroups; ++i)
@@ -38,8 +39,42 @@ static int ingidset(gid_t g) {
 			return 1;
 	return 0;
 }
+#endif
 #else
 #define ingidset(g) (FALSE)
+#endif
+
+#ifdef __human68k__
+/* test バッファ（十分なサイズ確保済み）に対し、そのまま、または拡張子を補完して実行可能ファイルを探す */
+static char *find_with_ext(char *test, struct stat *stp) {
+	static const char *extletter[] = { ".r", ".R", ".z", ".Z", ".x", ".X", NULL };
+	size_t base_len = strlen(test);
+	char *p, *base;
+
+	/* 1. 入力された名前のままチェック (例: ls.x や拡張子なしスクリプト) */
+	if (rc_access(test, FALSE, stp))
+		return test;
+
+	/* ベースネーム（最後の '/', '\\', ':' の後ろ）を特定 */
+	base = test;
+	for (p = test; *p != '\0'; p++) {
+		if (*p == '/' || *p == '\\' || *p == ':')
+			base = p + 1;
+	}
+
+	/* 2. ベースネームに拡張子（'.'）がない場合のみ、.r -> .z -> .x を順に付与してチェック */
+	if (strchr(base, '.') == NULL) {
+		int i;
+		for (i = 0; extletter[i] != NULL; i++) {
+			strcpy(test + base_len, extletter[i]);
+			if (rc_access(test, FALSE, stp))
+				return test;
+		}
+		test[base_len] = '\0'; /* 見つからなければ元に戻す */
+	}
+
+	return NULL;
+}
 #endif
 
 /*
@@ -54,6 +89,12 @@ bool rc_access(char *path, bool verbose, struct stat *stp) {
 			uerror(path);
 		return FALSE;
 	}
+#ifdef __human68k__
+	(void)mask;
+	/* Human68K 向け：通常のファイル（かつディレクトリでない）なら全て実行可能とする */
+	if ((stp->st_mode & S_IFMT) == S_IFREG)
+		return TRUE;
+#else
 	if (uid == 0)
 		mask = X_ALL;
 	else if (uid == stp->st_uid)
@@ -64,6 +105,7 @@ bool rc_access(char *path, bool verbose, struct stat *stp) {
 		mask = X_OTH;
 	if (((stp->st_mode & S_IFMT) == S_IFREG) && (stp->st_mode & mask))
 		return TRUE;
+#endif
 	errno = EACCES;
 	if (verbose)
 		uerror(path);
@@ -100,6 +142,50 @@ extern char *which(char *name, bool verbose) {
 		}
 #endif
 	}
+#ifdef __human68k__
+	len = strlen(name);
+	if (isabsolute(name)) {
+		size_t need = len + 5; /* '\0' + 拡張子分(".x"等) */
+		char *found;
+		if (testlen < need) {
+			efree(test);
+			test = ealloc(testlen = need);
+		}
+		strcpy(test, name);
+		found = find_with_ext(test, &st);
+		if (found != NULL)
+			return found;
+		if (verbose)
+			uerror(name);
+		return NULL;
+	}
+
+	/* Human68K 向け $path ファイル探索実装 */
+	for (path = varlookup("path"); path != NULL; path = path->n) {
+		size_t need = strlen(path->w) + len + 5;
+		char *found;
+		if (testlen < need) {
+			efree(test);
+			test = ealloc(testlen = need);
+		}
+		if (*path->w == '\0') {
+			strcpy(test, name);
+		} else {
+			char last;
+			strcpy(test, path->w);
+			last = test[strlen(test) - 1];
+			if (last != '/' && last != '\\') {
+				strcat(test, "/"); /* あるいは "\\" */
+			}
+			strcat(test, name);
+		}
+
+		found = find_with_ext(test, &st);
+		if (found != NULL)
+			return found;
+	}
+#else
+	/* 元の UNIX 向け実装 */
 	if (isabsolute(name)) /* absolute pathname? */
 		return rc_access(name, verbose, &st) ? name : NULL;
 	len = strlen(name);
@@ -120,6 +206,8 @@ extern char *which(char *name, bool verbose) {
 		if (rc_access(test, FALSE, &st))
 			return test;
 	}
+#endif
+
 	if (verbose)
 		fprint(2, RC "cannot find `%s'\n", name);
 	return NULL;
