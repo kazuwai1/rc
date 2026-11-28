@@ -12,6 +12,21 @@
 #include "develop.c"
 #endif
 
+#ifdef __human68k__
+#include <x68k/dos.h>
+#define X68K_USE_GETS		/* if use _dos_gets(), define this symbol*/
+#ifdef X68K_USE_GETS
+#include <setjmp.h>
+
+static jmp_buf gets_jmpbuf;
+
+/* _CTRLVC ($FFF1) から呼ばれる割り込みハンドラ */
+static void __attribute__((interrupt)) ctrlc_handler(void) {
+	longjmp(gets_jmpbuf, 1);
+}
+#endif
+#endif
+
 /* How many characters can we unget? */
 enum { UNGETSIZE = 2 };
 
@@ -45,6 +60,32 @@ extern void ugchar(int c) {
 	istack->ungetbuf[istack->ungetcount++] = c;
 }
 
+#ifdef __human68k__
+extern int gchar() {
+	int c;
+
+	if (istack->ungetcount)
+		return lastchar = istack->ungetbuf[--istack->ungetcount];
+
+	while ((c = (*istack->gchar)()) == '\0')
+		pr_error("warning: null character ignored", 0);
+
+	if (c == '\r') {
+		int next;
+		while ((next = (*istack->gchar)()) == '\0')
+			pr_error("warning: null character ignored", 0);
+		if (next == '\n') {
+			return lastchar = '\n';
+		}
+		if (next != EOF) {
+			ugchar(next);
+		}
+		return lastchar = '\r';
+	}
+
+	return c;
+}
+#else
 extern int gchar() {
 	int c;
 
@@ -56,7 +97,7 @@ extern int gchar() {
 
 	return c;
 }
-
+#endif
 
 /* get the next character from a string. */
 
@@ -89,7 +130,7 @@ static void history() {
 				uerror(name);
 			else {
 				writeall(fd, inbuf, chars_in);
-				close(fd);
+				rc_close(fd);
 			}
 			break;
 		}
@@ -102,6 +143,72 @@ static void history() {
 static int fdgchar() {
 	if (chars_out >= chars_in) { /* replenish empty buffer */
 		ssize_t r;
+#ifdef __human68k__
+#ifndef X68K_USE_GETS
+		/* use _dos_getss() */
+		/* 方法B: 対話モードでかつ標準入力(0)から読んでいる場合は _dos_getss() を使用 */
+		if (interactive && istack->fd == 0) {
+			struct dos_inpptr inp;
+			inp.max = (unsigned char)((BUFSIZE > 255 ? 255 : BUFSIZE) - 2);
+			inp.length = 0;
+			int ret = _dos_getss(&inp);
+			if (ret < 0) {
+				return lastchar = EOF;
+			}
+			/* Enter 押下後、画面のカーソルを次の行に進めるため改行を出力 */
+			writeall(2, "\n", 1);
+
+			/* バッファ末尾に \r や \n が残っていれば除去 */
+			while (inp.length > 0 && (inp.buffer[inp.length - 1] == '\r' || inp.buffer[inp.length - 1] == '\n')) {
+				inp.length--;
+			}
+
+			/* buffer から inbuf へコピーし、末尾に改行 '\n' を付与 */
+			memcpy(inbuf, inp.buffer, inp.length);
+			inbuf[inp.length] = '\n';
+			inbuf[inp.length + 1] = '\0';
+			r = (ssize_t)(inp.length + 1);
+		} else {
+#else	/* use_dos_gets()*/
+		if (interactive && istack->fd == 0) {
+			struct dos_inpptr inp;
+			void *old_ctrlvc;
+			int ret;
+
+			inp.max = (unsigned char)((BUFSIZE > 255 ? 255 : BUFSIZE) - 2);
+			inp.length = 0;
+
+			old_ctrlvc = _dos_intvcs(0xfff1, ctrlc_handler);
+			if (setjmp(gets_jmpbuf) != 0) {
+				/* Ctrl+C が押された場合 */
+				_dos_intvcs(0xfff1, old_ctrlvc);
+				writeall(2, "\n", 1);
+				rc_raise(eError); /* doit() の先頭に戻り新しいプロンプトを出す */
+			}
+
+			ret = _dos_gets(&inp);
+			_dos_intvcs(0xfff1, old_ctrlvc);
+
+			if (ret < 0 || (inp.length > 0 && inp.buffer[0] == 0x1a)) {
+				writeall(2, "\n", 1);
+				return lastchar = EOF;
+			}
+			/* Enter 押下後、画面のカーソルを次の行に進めるため改行を出力 */
+			writeall(2, "\n", 1);
+
+			/* バッファ末尾に \r や \n が残っていれば除去 */
+			while (inp.length > 0 && (inp.buffer[inp.length - 1] == '\r' || inp.buffer[inp.length - 1] == '\n')) {
+				inp.length--;
+			}
+
+			/* buffer から inbuf へコピーし、末尾に改行 '\n' を付与 */
+			memcpy(inbuf, inp.buffer, inp.length);
+			inbuf[inp.length] = '\n';
+			inbuf[inp.length + 1] = '\0';
+			r = (ssize_t)(inp.length + 1);
+		} else {
+#endif
+#endif
 		do {
 			r = rc_read(istack->fd, inbuf, BUFSIZE);
 			sigchk();
@@ -120,6 +227,9 @@ static int fdgchar() {
 					break;
 				}
 		} while (r < 0 && errno == EINTR);
+#ifdef __human68k__
+		}
+#endif
 		if (r < 0) {
 			uerror("read");
 			rc_raise(eError);
@@ -227,7 +337,7 @@ extern void popinput() {
 	if (istack->t == iEdit)
 		edit_end(istack->cookie);
 	if (istack->t == iFd || istack->t == iEdit)
-		close(istack->fd);
+		rc_close(istack->fd);
 	efree(inbuf);
 	--istack;
 	lastchar = istack->last;
@@ -347,7 +457,7 @@ extern void closefds() {
 	Input *i;
 	for (i = istack; i != itop; --i)	/* close open scripts */
 		if (i->t == iFd && i->fd > 2) {
-			close(i->fd);
+			rc_close(i->fd);
 			i->fd = -1;
 		}
 }
