@@ -9,7 +9,11 @@
 
 #include "rc.h"
 
+#ifdef __human68k__
+#include <unistd.h>
+#else
 #include <sys/ioctl.h>
+#endif
 #include <sys/stat.h>
 #include <setjmp.h>
 #include <errno.h>
@@ -487,7 +491,7 @@ static void b_newpgrp(char **av) {
 
 /* Berkeley limit support was cleaned up by Paul Haahr. */
 
-#if HAVE_SETRLIMIT
+#if HAVE_SETRLIMIT && !defined(__human68k__)
 static const struct Suffix
 	kbsuf = { NULL, 1024, "k" },
 	mbsuf = { &kbsuf, 1024*1024, "m" },
@@ -623,6 +627,10 @@ static void b_limit(char **av) {
 		} else
 			set(TRUE);
 	}
+}
+#else
+static void b_limit(char **av) {
+	fprint(2, "limit: Not supported on Human68K\n");
 }
 #endif
 
