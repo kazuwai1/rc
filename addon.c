@@ -36,6 +36,33 @@ void b_prod(char **av) {
 	set(TRUE);
 }
 
+#ifdef __human68k__
+static void arg_count(char *); 
+static void b_pwd(char **av) {
+	char buf[256];
+
+	if (av[1] != NULL) {
+		arg_count("pwd");
+		return;
+	}
+	if (getcwd(buf, sizeof(buf)) == NULL) {
+		uerror("pwd");
+		set(FALSE);
+	} else {
+		fprint(1, "%s\n", buf);
+		set(TRUE);
+	}
+}
+
+#define ADDONS \
+	{ b_sum, "+" }, \
+	{ b_prod, "x" }, \
+	{ b_pwd,	"pwd" },
+
+#else
+
 #define ADDONS \
 	{ b_sum, "+" }, \
 	{ b_prod, "x" },
+
+#endif
