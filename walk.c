@@ -4,7 +4,9 @@
 
 #include <signal.h>
 #include <setjmp.h>
+#ifndef __human68k__
 #include <termios.h>
+#endif
 #include <unistd.h>
 
 #include "jbwrap.h"
@@ -18,7 +20,9 @@ bool cond = FALSE;
 
 static bool haspreredir(Node *);
 static bool isallpre(Node *);
+#ifndef __human68k__
 static bool dofork(bool);
+#endif
 static void dopipe(Node *);
 static void loop_body(Node* n);
 
@@ -46,7 +50,12 @@ top:	sigchk();
 		walk(n->u[0].p, TRUE);
 		WALK(n->u[1].p, parent);
 		/* WALK doesn't fall through */
-	case nNowait: {
+	case nNowait:
+#ifdef __human68k__
+		rc_error("background execution is not supported");
+		/* NOTREACHED */
+#else
+	{
 		int pid;
 		if ((pid = rc_fork()) == 0) {
 #if defined(RC_JOB) && defined(SIGTTOU) && defined(SIGTTIN) && defined(SIGTSTP)
@@ -68,6 +77,7 @@ top:	sigchk();
 		redirq = NULL; /* kill pre-redir queue */
 		break;
 	}
+#endif
 	case nAndalso: {
 		bool oldcond = cond;
 		cond = TRUE;
@@ -162,11 +172,16 @@ top:	sigchk();
 		break;
 	}
 	case nSubshell:
+#ifdef __human68k__
+		rc_error("subshells are not supported");
+		/* NOTREACHED */
+#else
 		if (dofork(TRUE)) {
 			setsigdefaults(FALSE);
 			walk(n->u[0].p, FALSE);
 			rc_exit(getstatus());
 		}
+#endif
 		break;
 	case nAssign:
 		if (n->u[0].p == NULL)
@@ -236,6 +251,20 @@ top:	sigchk();
 	case nPre: {
 		List *v;
 		if (n->u[0].p->type == nRedir || n->u[0].p->type == nDup) {
+#ifdef __human68k__
+			bool is_outermost = (redirq == NULL);
+			qredir(n->u[0].p);
+			if (haspreredir(n->u[1].p)) {
+				walk(n->u[1].p, parent);
+			} else {
+				savedirs();
+				doredirs();
+				walk(n->u[1].p, parent);
+			}
+			if (is_outermost) {
+				undoredirs();
+			}
+#else
 			if (redirq == NULL && !dofork(parent)) /* subshell on first preredir */
 				break;
 			setsigdefaults(FALSE);
@@ -245,6 +274,7 @@ top:	sigchk();
 			walk(n->u[1].p, FALSE);
 			rc_exit(getstatus());
 			/* NOTREACHED */
+#endif
 		} else if (n->u[0].p->type == nAssign) {
 			if (isallpre(n->u[1].p)) {
 				walk(n->u[0].p, TRUE);
@@ -268,7 +298,20 @@ top:	sigchk();
 	case nBrace:
 		if (n->u[1].p == NULL) {
 			WALK(n->u[0].p, parent);
-		} else if (dofork(parent)) {
+		}
+#ifdef __human68k__
+		else {
+			Node *ep;
+			for (ep = n->u[1].p; ep != NULL; ep = ep->u[1].p) {
+				qredir(ep->u[0].p);
+			}
+			savedirs();
+			doredirs();
+			walk(n->u[0].p, parent);
+			undoredirs();
+		}
+#else
+		else if (dofork(parent)) {
 			setsigdefaults(FALSE);
 			walk(n->u[1].p, TRUE); /* Do redirections */
 			redirq = NULL;   /* Reset redirection queue */
@@ -276,6 +319,7 @@ top:	sigchk();
 			rc_exit(getstatus());
 			/* NOTREACHED */
 		}
+#endif
 		break;
 	case nEpilog:
 		qredir(n->u[0].p);
@@ -314,37 +358,137 @@ static bool isallpre(Node *n) {
 	return n == NULL || n->type == nRedir || n->type == nAssign || n->type == nDup;
 }
 
+#ifndef __human68k__
 /*
    A code-saver. Forks, child returns (for further processing in walk()), and the parent
    waits for the child to finish, setting $status appropriately.
 */
-
 static bool dofork(bool parent) {
 	int pid, sp;
+#ifndef __human68k__
 	struct termios t;
+#endif
 
-	if (interactive)
+	if (interactive) {
+#ifndef __human68k__
 		tcgetattr(0, &t);
+#endif
+	}
 	if (!parent || (pid = rc_fork()) == 0)
 		return TRUE;
 	redirq = NULL; /* clear out the pre-redirection queue in the parent */
 	rc_wait4(pid, &sp, TRUE);
-	if (interactive && WIFSIGNALED(sp))
+	if (interactive && WIFSIGNALED(sp)) {
+#ifndef __human68k__
 		tcsetattr(0, TCSANOW, &t);
+#endif
+	}
 	setstatus(-1, sp);
 	sigchk();
 	return FALSE;
 }
+#endif
 
 static void dopipe(Node *n) {
+#ifdef __human68k__
+	Node *stages[MAX_PIPELINE];
+	int out_fds[MAX_PIPELINE];
+	int in_fds[MAX_PIPELINE];
+	int statuses[MAX_PIPELINE];
+	Node *r;
+	int count = 0, k;
+	char *prev_tmp = NULL;
+
+	/* 右から左へ繋がっている nPipe チェーンを配列に収集する */
+	for (r = n; r != NULL && r->type == nPipe; r = r->u[2].p) {
+		if (count + 1 >= MAX_PIPELINE)
+			rc_error("pipe too long");
+		stages[count] = r->u[3].p;   /* 右側のコマンド */
+		out_fds[count] = r->u[0].i;  /* 前段の出力先 FD (通常 1) */
+		in_fds[count] = r->u[1].i;   /* この段の入力元 FD (通常 0) */
+		count++;
+	}
+	/* 最左端のコマンドを末尾に格納 */
+	stages[count] = r;
+
+	/* 左から右へ (idx = count から 0 まで) 直列実行する */
+	for (k = 0; k <= count; k++) {
+		int idx = count - k;
+		bool has_prev = (k > 0);
+		bool has_next = (k < count);
+		char *next_tmp = NULL;
+		int out_fd = has_next ? out_fds[idx - 1] : 1;
+		int in_fd  = has_prev ? in_fds[idx] : 0;
+
+		/* 1. 次の段がある場合は、出力先 FD を新しい一時ファイルに向ける */
+		if (has_next) {
+			if (push_tmp_redir(out_fd, &next_tmp) < 0) {
+				if (prev_tmp != NULL) {
+					unlink(prev_tmp);
+					efree(prev_tmp);
+				}
+				uerror("pipe temp");
+				rc_error(NULL);
+			}
+			/* この段の undoredirs() で消されないよう所有権を取り出す */
+			next_tmp = detach_top_tmpfile();
+		}
+
+		/* 2. 前の段がある場合は、prev_tmp を入力元 FD に割り当てる */
+		if (has_prev) {
+			if (push_file_redir(in_fd, prev_tmp) < 0) {
+				if (has_next)
+					undoredirs(); /* out_fd を復元 */
+				if (next_tmp != NULL) {
+					unlink(next_tmp);
+					efree(next_tmp);
+				}
+				unlink(prev_tmp);
+				efree(prev_tmp);
+				uerror("pipe input");
+				rc_error(NULL);
+			}
+			/* push_file_redir が prev_tmp の削除責任を引き継いだのでローカルは解放 */
+			efree(prev_tmp);
+			prev_tmp = NULL;
+		}
+
+		/* 3. このステージのコマンドを実行（parent = TRUE でプロセス内実行） */
+		redirq = NULL;
+		walk(stages[idx], TRUE);
+		statuses[k] = getstatus();
+
+		/* 4. 積んだのと逆順（LIFO）で undoredirs() を呼ぶ */
+		if (has_prev)
+			undoredirs(); /* prev_tmp はここで閉じて自動削除される */
+		if (has_next)
+			undoredirs(); /* out_fd が復元され、next_tmp は残る */
+
+		prev_tmp = next_tmp;
+		sigchk();
+	}
+
+	if (prev_tmp != NULL) {
+		unlink(prev_tmp);
+		efree(prev_tmp);
+	}
+
+	/* パイプライン全体の $status 配列を設定 */
+	setpipestatuslength(count + 1);
+	for (k = 0; k <= count; k++) {
+		setpipestatus(k, -1, statuses[k]);
+	}
+	sigchk();
+#else
 	int i, j, sp, pid, fd_prev, fd_out, pids[MAX_PIPELINE], p[2];
 	bool intr;
 	Node *r;
 	struct termios t;
 
-	if (interactive)
+	if (interactive) {
 		tcgetattr(0, &t);
-	fd_prev = fd_out = 1;
+	}
+		fd_prev = fd_out = 1;
 	for (r = n, i = 0; r != NULL && r->type == nPipe; r = r->u[2].p, i++) {
 		if (i + 1 >= MAX_PIPELINE)
 			rc_error("pipe too long");
@@ -358,16 +502,16 @@ static void dopipe(Node *n) {
 			mvfd(p[0], r->u[1].i);
 			if (fd_prev != 1)
 				mvfd(fd_prev, fd_out);
-			close(p[1]);
+			rc_close(p[1]);
 			walk(r->u[3].p, FALSE);
 			exit(getstatus());
 		}
 		if (fd_prev != 1)
-			close(fd_prev); /* parent must close all pipe fd's */
+			rc_close(fd_prev); /* parent must close all pipe fd's */
 		pids[i] = pid;
 		fd_prev = p[1];
 		fd_out = r->u[0].i;
-		close(p[0]);
+		rc_close(p[0]);
 	}
 	if ((pid = rc_fork()) == 0) {
 		setsigdefaults(FALSE);
@@ -377,7 +521,7 @@ static void dopipe(Node *n) {
 		/* NOTREACHED */
 	}
 	redirq = NULL; /* clear preredir queue */
-	close(fd_prev);
+	rc_close(fd_prev);
 	pids[i++] = pid;
 
 	/* collect statuses */
@@ -389,9 +533,11 @@ static void dopipe(Node *n) {
 		setpipestatus(j, -1, sp);
 		intr |= WIFSIGNALED(sp);
 	}
-	if (interactive && intr)
+	if (interactive && intr) {
 		tcsetattr(0, TCSANOW, &t);
-	sigchk();
+	}
+		sigchk();
+#endif
 }
 
 /* From http://en.cppreference.com/w/c/program/setjmp
