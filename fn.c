@@ -103,6 +103,11 @@ extern void setsigdefaults(bool sysvbackground) {
 	runexit = FALSE; /* No sigexit on subshells */
 }
 
+#ifdef __human68k__
+extern int subshell_depth;
+extern void subshell_exit(int stat);
+#endif
+
 /* rc's exit. if runexit is set, run the sigexit function. */
 
 extern void rc_exit(int stat) {
