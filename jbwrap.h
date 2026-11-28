@@ -9,7 +9,7 @@ someone reports it as a bug :-). */
 #else
 #define sigjmp_buf jmp_buf
 #define sigsetjmp(x,y) setjmp(x)
-#define siglongjmp longjmp
+#define siglongjmp(x,y) longjmp(x,y)
 #endif /* HAVE_SIGSETJMP */
 
 
@@ -19,5 +19,25 @@ this only where it needs to be done, but the effort is probably not
 worth it. */
 
 struct Jbwrap {
-	sigjmp_buf j;
+#ifdef __human68k__
+    jmp_buf j;
+#else
+    sigjmp_buf j;
+#endif
 };
+
+#ifdef __human68k__
+#undef sigsetjmp
+#undef siglongjmp
+#define sigsetjmp(env, savemask) setjmp(env)
+#define siglongjmp(env, val) longjmp(env, val)
+#endif
+
+#if 0
+/* missing-human.c の実関数へマッピング */
+extern int _missing_sigsetjmp(jmp_buf env, int savemask);
+extern void _missing_siglongjmp(jmp_buf env, int val);
+
+#define sigsetjmp(env, savemask) _missing_sigsetjmp(env, savemask)
+#define siglongjmp(env, val) _missing_siglongjmp(env, val)
+#endif
