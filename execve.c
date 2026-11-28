@@ -8,6 +8,39 @@
 #define giveupif(x) { if (x) goto fail; }
 
 extern int rc_execve(char *path, char **av, char **ev) {
+#ifdef __human68k__
+/*--------------------------------------------------
+	  Human68K 向け：一度コマンドライン文字列に戻して system() で一発起動
+	  （もし _dos_exec 等の具体的な関数名が分かれば後ほど最適化します）
+	--------------------------------------------------*/
+	int status;
+	char cmdline[1024] = {0};
+
+	/* 
+	   av[][] に入っている引数をスペース区切りで1つの文字列に組み立て直します
+	   例: av = {"ls.x", "-l", NULL} -> cmdline = "ls.x -l"
+	*/
+	int i = 0;
+	while (av[i] != NULL) {
+		if (i > 0) strcat(cmdline, " ");
+		strcat(cmdline, av[i]);
+		i++;
+	}
+	/* 
+	   C標準ライブラリの system() を呼び出します。
+	   通常、Human68K環境向けのツールチェーンであれば、system() は
+	   内部で適切に Human68K の DOSコール(_EXEC) を叩くように実装されています。
+	*/
+	status = system(cmdline);
+	
+	if (status < 0) {
+		return -1; /* 起動失敗 */
+	}
+
+	setstatus(-1, status); /* 終了コードをシェルに反映 */
+	rc_raise(eError);      /* シェルのメインループ（トップレベル）へ安全にジャンプ */
+	return -1;
+#else
 	int fd, len, fst, snd, end;
 	bool noarg;
 	char pb[256]; /* arbitrary but generous limit */
@@ -17,7 +50,7 @@ extern int rc_execve(char *path, char **av, char **ev) {
 	fd = rc_open(path, rFrom);
 	giveupif(fd < 0);
 	len = read(fd, pb, sizeof pb);
-	close(fd);
+	rc_close(fd);
 	/* reject scripts which don't begin with #! */
 	giveupif(len <= 0 || pb[0] != '#' || pb[1] != '!');
 	for (fst = 2; fst < len && (pb[fst] == ' ' || pb[fst] == '\t'); fst++)
@@ -55,4 +88,5 @@ extern int rc_execve(char *path, char **av, char **ev) {
 	return -1;
 fail:	errno = ENOEXEC;
 	return -1;
+#endif
 }
