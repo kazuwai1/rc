@@ -7,6 +7,10 @@
 
 #include "jbwrap.h"
 
+#ifdef __human68k__
+#include <x68k/dos.h>
+#include <errno.h>
+#endif
 /* print error with line number on noninteractive shells (i.e., scripts) */
 
 extern void pr_error(char *s, int offset) {
@@ -37,9 +41,9 @@ extern void uerror(char *s) {
 #define PANICMSG "rc panic: "
 
 extern void panic(char *s) {
-	write(2, PANICMSG, conststrlen(PANICMSG));
-	write(2, s, strlen(s));
-	write(2, "!\n", 2);
+	writeall(2, PANICMSG, conststrlen(PANICMSG));
+	writeall(2, s, strlen(s));
+	writeall(2, "!\n", 2);
 	exit(1);
 }
 
@@ -64,18 +68,77 @@ extern int starstrcmp(const void *s1, const void *s2) {
 
 /* tests to see if pathname begins with "/", "./", or "../" */
 
+#ifdef __human68k__
+#include <ctype.h>
+
+extern bool isabsolute(char *path) {
+	if (isalpha((unsigned char)path[0]) && path[1] == ':')
+		return TRUE; /* c:cmd や c:/cmd は $path 検索しない */
+	return path[0] == '/' || (path[0] == '.' && (path[1] == '/' || (path[1] == '.' && path[2] == '/')));
+}
+#else
 extern bool isabsolute(char *path) {
 	return path[0] == '/' || (path[0] == '.' && (path[1] == '/' || (path[1] == '.' && path[2] == '/')));
 }
-
+#endif
 
 /* duplicate a fd and close the old one only if necessary */
 
+#ifdef __human68k__
 extern int mvfd(int i, int j) {
 	if (i != j) {
-		int s = dup2(i, j);
-		close(i);
+		int s = rc_dup2(i, j);
+		rc_close(i);
 		return s;
 	}
 	return 0;
 }
+#else
+extern int mvfd(int i, int j) {
+	if (i != j) {
+		int s = dup2(i, j);
+		rc_close(i);
+		return s;
+	}
+	return 0;
+}
+#endif
+
+#ifdef __human68k__
+extern int rc_dup(int fd) {
+	int r = _dos_dup(fd);
+	if (r < 0) {
+		errno = (r == -6) ? EBADF : EINVAL;
+		return -1;
+	}
+	return r;
+}
+
+extern int rc_dup2(int oldfd, int newfd) {
+	int r;
+	if (oldfd == newfd) {
+		/* oldfd が有効か確認 */
+		int tmp = _dos_dup(oldfd);
+		if (tmp < 0) {
+			errno = EBADF;
+			return -1;
+		}
+		rc_close(tmp);
+		return newfd;
+	}
+	r = _dos_dup2(oldfd, newfd);
+	if (r < 0) {
+		errno = (r == -6) ? EBADF : EINVAL;
+		return -1;
+	}
+	return newfd;
+}
+#else
+extern int rc_dup(int fd) {
+	return dup(fd);
+}
+
+extern int rc_dup2(int oldfd, int newfd) {
+	return dup2(oldfd, newfd);
+}
+#endif
