@@ -2,6 +2,9 @@
 
 #include "rc.h"
 #include "stat.h"
+#ifdef __human68k__
+#include <ctype.h>
+#endif
 
 /* Lifted from autoconf documentation.*/
 #if HAVE_DIRENT_H
@@ -106,8 +109,18 @@ static List *dmatch(char *d, char *p, char *m) {
 			}
 
 	if (matched) {
+#ifdef __human68k__
+		size_t dlen = strlen(d);
+		char *path;
+		if (dlen > 0 && (d[dlen - 1] == '/' || d[dlen - 1] == ':'))
+			path = nprint("%s%s", d, p);
+		else
+			path = nprint("%s/%s", d, p);
+		if (stat(path, &s) < 0)
+#else
 		char *path = nprint("%s/%s", d, p);
 		if (lstat(path, &s) < 0)
+#endif
 			return NULL;
 		r = nnew(List);
 		r->w = ncpy(p);
@@ -118,13 +131,27 @@ static List *dmatch(char *d, char *p, char *m) {
 
 	top = r = NULL;
 	if (*d == '\0') d = "/";
+#ifdef __human68k__
+	if (isalpha((unsigned char)d[0]) && d[1] == ':' && d[2] == '\0') {
+		static char drvdot[4];
+		drvdot[0] = d[0];
+		drvdot[1] = ':';
+		drvdot[2] = '.';
+		drvdot[3] = '\0';
+		d = drvdot;
+	}
+#endif	
 	if ((dirp = opendir(d)) == NULL)
 		return NULL;
+
+#ifndef __human68k__		
 	/* opendir succeeds on regular files on some systems, so the stat() call is necessary (sigh) */
 	if (stat(d, &s) < 0 || (s.st_mode & S_IFMT) != S_IFDIR) {
 		closedir(dirp);
 		return NULL;
 	}
+#endif
+
 	while ((dp = readdir(dirp)) != NULL)
 		if ((*dp->d_name != '.' || *p == '.') && match(p, m, dp->d_name)) { /* match ^. explicitly */
 			matched = TRUE;
@@ -168,7 +195,13 @@ static List *lglob(List *s, char *p, char *m, size_t slashcount) {
 			foo.w = s->w;
 			foo.m = NULL;
 			foo.n = NULL;
+#ifdef __human68k__
+			if (!(s->w[0] == '/' && s->w[1] == '\0') &&
+			    !(isalpha((unsigned char)s->w[0]) && s->w[1] == ':' &&
+			      (s->w[2] == '\0' || (s->w[2] == '/' && s->w[3] == '\0'))))
+#else
 			if (!(s->w[0] == '/' && s->w[1] == '\0')) /* need to separate */
+#endif
 				q = concat(&slash.l, q);	  /* dir/name with slash */
 			q = concat(&foo, q);
 			if (r == NULL)
@@ -207,6 +240,25 @@ static List *doglob(char *w, char *m) {
 	p = pattern;
 	md = metadir;
 	mp = metapattern;
+#ifdef __human68k__
+	if (isalpha((unsigned char)w[0]) && w[1] == ':') {
+		*d++ = *s++;
+		*md++ = *m++;
+		*d++ = *s++;
+		*md++ = *m++;
+		if (*s == '/') {
+			*d++ = *s++;
+			*md++ = *m++;
+		}
+		*d = '\0';
+		firstdir.w = dir;
+		firstdir.m = metadir;
+		firstdir.n = NULL;
+		matched = &firstdir;
+		if (*s == '\0')
+			goto end;
+	} else {
+#endif
 	while (*s != '/' && *s != '\0') {
 		*d++ = *s++; /* get first directory component */
 		*md++ = *m++;
@@ -233,6 +285,9 @@ static List *doglob(char *w, char *m) {
 		*/
 		matched = dmatch(".", dir, metadir);
 	}
+#ifdef __human68k__
+	}
+#endif
 	do {
 		size_t slashcount;
 		sigchk();
