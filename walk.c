@@ -365,23 +365,17 @@ static bool isallpre(Node *n) {
 */
 static bool dofork(bool parent) {
 	int pid, sp;
-#ifndef __human68k__
 	struct termios t;
-#endif
 
 	if (interactive) {
-#ifndef __human68k__
 		tcgetattr(0, &t);
-#endif
 	}
 	if (!parent || (pid = rc_fork()) == 0)
 		return TRUE;
 	redirq = NULL; /* clear out the pre-redirection queue in the parent */
 	rc_wait4(pid, &sp, TRUE);
 	if (interactive && WIFSIGNALED(sp)) {
-#ifndef __human68k__
 		tcsetattr(0, TCSANOW, &t);
-#endif
 	}
 	setstatus(-1, sp);
 	sigchk();
