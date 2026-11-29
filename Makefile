@@ -113,8 +113,9 @@ main.o: version.h
 
 version.h: Makefile .git/index
 	@echo "GEN $@"
-	v="$$(cd $(srcdir) && git describe --always 2>/dev/null || true)"; \
-	echo "#define VERSION \"$${v:-$(VERSION)}\"" >$@
+	@echo '#define VERSION "rc-1.7.4-x68k_r1"' >$@
+#	v="$$(cd $(srcdir) && git describe --always 2>/dev/null || true)"; \
+#	echo "#define VERSION \"$${v:-$(VERSION)}\"" >$@
 
 .git/index:
 
