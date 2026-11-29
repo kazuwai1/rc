@@ -11,7 +11,7 @@ rc for unix : Byron Rakitzis による unix 向けの再実装
 rc for x68k : rc for unixをベースとしたこのプログラム
 ```
 
-rc for unix の README は[こちら](./README)です
+rc for unix の README は[こちら](./README_org)です
 
 ## ビルド
 
