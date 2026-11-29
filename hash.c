@@ -309,8 +309,13 @@ extern void whatare_all_vars(bool showfn, bool showvar) {
 	List *s;
 	if (showvar)
 		for (i = 0; i < vsize; i++)
+#ifdef __human68k__
+ 			if (vp[i].name != NULL && vp[i].name != dead && (s = varlookup(vp[i].name)) != NULL)
+#else
 			if (vp[i].name != NULL && (s = varlookup(vp[i].name)) != NULL)
-				prettyprint_var(1, vp[i].name, s);
+#endif
+			prettyprint_var(1, vp[i].name, s);
+
 	if (showfn)
 		for (i = 0; i < fsize; i++)
 			if (fp[i].name != NULL && fp[i].name != dead)

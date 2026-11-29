@@ -21,6 +21,9 @@ static bool dashEYE;
 char *dashsee[2];
 pid_t rc_pid;
 
+#ifdef __human68k__
+char *rc_progname;
+#endif
 
 static void assigndefault(char *,...);
 static void checkfd(int, enum redirtype);
@@ -30,7 +33,11 @@ extern int main(int argc, char *argv[], char *envp[]) {
 	int c;
 	initprint();
 	dashsee[0] = dashsee[1] = NULL;
+#ifdef __human68k__
+	rc_progname = dollarzero = argv[0];
+#else
 	dollarzero = argv[0];
+#endif
 	rc_pid = getpid();
 	dashell = (*argv[0] == '-'); /* Unix tradition */
 	while ((c = rc_getopt(argc, argv, "c:deiIlnopsvx")) != -1)

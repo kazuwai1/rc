@@ -55,6 +55,7 @@ builtins.o fn.o hash.o sigmsgs.o signal.o status.o: sigmsgs.c sigmsgs.h
 exec.o: execve.c spawn.h
 input.o: develop.c
 system.o: system-bsd.c
+walk.o: spawn.h
 
 .c.o:
 	@echo "CC $@"

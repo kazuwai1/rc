@@ -6,6 +6,11 @@
 #include <setjmp.h>
 #ifndef __human68k__
 #include <termios.h>
+#else
+#include <x68k/dos.h>
+#include <limits.h>
+#include "spawn.h"
+static void dosubshell(Node *);
 #endif
 #include <unistd.h>
 
@@ -173,8 +178,7 @@ top:	sigchk();
 	}
 	case nSubshell:
 #ifdef __human68k__
-		rc_error("subshells are not supported");
-		/* NOTREACHED */
+		dosubshell(n);
 #else
 		if (dofork(TRUE)) {
 			setsigdefaults(FALSE);
@@ -556,3 +560,64 @@ static void loop_body(Node* nd)
 		unexcept(eContinue);
 	}
 }
+
+#ifdef __human68k__
+static void dosubshell(Node *n) {
+	char *tmpfile = NULL;
+	char *rc_path;
+	char saved_cwd[256];
+	int saved_drv;
+	char *av[3];
+	int ret;
+
+	/* 1. FD 1 を一時ファイルへ切り替え、変数・関数・AST をダンプ */
+	if (push_tmp_redir(1, &tmpfile) < 0) {
+		uerror("subshell temp");
+		rc_error(NULL);
+	}
+	whatare_all_vars(TRUE, TRUE);
+
+	/* 親の sigexit ハンドラをサブシェル側で無効化 */
+	fprint(1, "fn sigexit\n");
+
+	/* サブシェル内のコマンド本体（AST）を出力 */
+	if (n->u[0].p != NULL)
+		fprint(1, "%T\n", n->u[0].p);
+
+	/* 一時ファイルパスを取り出し、FD 1 を元に戻す */
+	tmpfile = detach_top_tmpfile();
+	undoredirs();
+
+	/* 2. 自分自身（rc.x）の実行パスを解決 */
+	rc_path = which(rc_progname, FALSE);
+	if (rc_path == NULL)
+		rc_path = rc_progname;
+
+	/* 3. カレントドライブ・ディレクトリの退避 */
+	saved_drv = _dos_curdrv();
+	if (getcwd(saved_cwd, sizeof(saved_cwd)) == NULL)
+		saved_cwd[0] = '\0';
+
+	/* 4. サブシェルを別プロセスとして同期実行 */
+	av[0] = rc_path;
+	av[1] = tmpfile;
+	av[2] = NULL;
+	ret = spawnve(P_WAIT, rc_path, (char * const *)av, (char * const *)makeenv());
+
+	/* 5. カレントドライブ・ディレクトリの復帰と一時ファイル削除 */
+	_dos_chgdrv(saved_drv);
+	if (saved_cwd[0] != '\0')
+		chdir(saved_cwd);
+
+	unlink(tmpfile);
+	efree(tmpfile);
+
+	if (ret < 0) {
+		uerror(rc_path);
+		setstatus(-1, 1 << 8);
+	} else {
+		setstatus(-1, (ret & 0xFF) << 8);
+	}
+	sigchk();
+}
+#endif

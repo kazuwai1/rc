@@ -185,6 +185,9 @@ extern bool interactive;
 extern char *dashsee[];
 extern pid_t rc_pid;
 extern int lineno;
+#ifdef __human68k__
+extern char *rc_progname;
+#endif
 
 /* builtins.c */
 extern builtin_t *isbuiltin(char *);
