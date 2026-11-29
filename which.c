@@ -21,6 +21,7 @@
 #define X_OTH 0001
 #define X_ALL (X_USR|X_GRP|X_OTH)
 
+#ifndef __human68k__
 static bool initialized = FALSE;
 static uid_t uid;
 static gid_t gid;
@@ -31,7 +32,6 @@ static GETGROUPS_T *gidset;
 
 /* determine whether gid lies in gidset */
 
-#ifndef __human68k__
 static int ingidset(gid_t g) {
 	int i;
 	for (i = 0; i < ngroups; ++i)
@@ -39,9 +39,9 @@ static int ingidset(gid_t g) {
 			return 1;
 	return 0;
 }
-#endif
 #else
 #define ingidset(g) (FALSE)
+#endif
 #endif
 
 #ifdef __human68k__
@@ -122,7 +122,8 @@ extern char *which(char *name, bool verbose) {
 	struct stat st;
 	if (name == NULL)	/* no filename? can happen with "> foo" as a command */
 		return NULL;
-	if (!initialized) {
+#ifndef __human68k__
+		if (!initialized) {
 		initialized = TRUE;
 		uid = geteuid();
 		gid = getegid();
@@ -142,6 +143,7 @@ extern char *which(char *name, bool verbose) {
 		}
 #endif
 	}
+#endif
 #ifdef __human68k__
 	len = strlen(name);
 	if (isabsolute(name)) {
