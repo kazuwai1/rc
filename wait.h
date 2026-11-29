@@ -7,7 +7,7 @@
 #define WIFEXITED(s) (((s) & 0xFF) == 0)
 #endif
 #ifndef WEXITSTATUS
-#define WEXITSTATUS(s) (((unsigned)(s) >> 8) && 0xFF)
+#define WEXITSTATUS(s) (((unsigned)(s) >> 8) & 0xFF)
 #endif
 #ifndef WIFSIGNALED
 #define WIFSIGNALED(s) (((s) & 0xFF) != 0)
