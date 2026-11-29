@@ -25,7 +25,7 @@ MANPREFIX = $(PREFIX)/share/man
 
 _CFLAGS = -Wall $(CFLAGS)
 _CPPFLAGS = -I. -I$(srcdir) -I$(PREFIX)/include $(CPPFLAGS)
-_LDFLAGS = -L$(PREFIX)/lib $(LDFLAGS)
+_LDFLAGS = -specs=hupair.specs -L$(PREFIX)/lib $(LDFLAGS)
 
 LDLIBS = libspawn.a
 
