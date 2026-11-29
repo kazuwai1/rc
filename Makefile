@@ -18,7 +18,7 @@ STATUS1 = 256
 srcdir = .
 VPATH = $(srcdir)
 
-VERSION = 1.7.4
+VERSION = rc-1.7.4-x68k_r1
 
 PREFIX = /usr/local
 MANPREFIX = $(PREFIX)/share/man
@@ -111,13 +111,11 @@ $(BINS): Makefile rc.h proto.h config.h
 
 main.o: version.h
 
-version.h: Makefile .git/index
+version.h: Makefile
 	@echo "GEN $@"
-	@echo '#define VERSION "rc-1.7.4-x68k_r1"' >$@
+	@echo '#define VERSION "$(VERSION)"' >$@
 #	v="$$(cd $(srcdir) && git describe --always 2>/dev/null || true)"; \
 #	echo "#define VERSION \"$${v:-$(VERSION)}\"" >$@
-
-.git/index:
 
 .c:
 	@echo "CC $@"
