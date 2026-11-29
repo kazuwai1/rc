@@ -62,10 +62,6 @@ extern void unexcept(ecodes e) {
    call (for $*) or a local assignment).
 */
 
-#ifdef __human68k__
-/* extern void cleanup_subshells(void); */
-#endif
-
 extern void rc_raise(ecodes e) {
 #ifdef __human68k__
 	/* エラーやシグナル割り込みでジャンプする前に、退避中の FD とサブシェル状態を復元する */
