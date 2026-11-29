@@ -45,14 +45,14 @@ all: rc.x
 .SUFFIXES: .c .o .y
 $(V).SILENT:
 
-rc.x: $(OBJS)
+rc.x: $(OBJS) $(LDLIBS)
 	@echo "LINK $@"
 	[ "$(EDIT)" = "null" ] && ledit="" || ledit="-l$(EDIT)"; \
 	$(CC) $(_LDFLAGS) $(_CFLAGS) -o $@ $(OBJS) $$ledit $(LDLIBS)
 
 $(OBJS): Makefile $(HEADERS) config.h
 builtins.o fn.o hash.o sigmsgs.o signal.o status.o: sigmsgs.c sigmsgs.h
-exec.o: execve.c
+exec.o: execve.c spawn.h
 input.o: develop.c
 system.o: system-bsd.c
 
