@@ -11,14 +11,12 @@
 
 #include "wait.h"
 
-#if HASH_BANG
-#else
+#if !HASH_BANG && !defined(__human68k__)
 #include "execve.c"
 #endif
 
 #ifdef __human68k__
 #include "spawn.h"
-/* #include "stdio.h" */
 #endif
 
 /*
@@ -28,12 +26,13 @@
 
 extern void exec(List *s, bool parent) {
 	char **av, **ev = NULL;
-	int stat;
-	pid_t pid;
 	builtin_t *b;
 	char *path = NULL;
-	bool didfork, returning, saw_exec, saw_builtin;
+	bool returning, saw_exec, saw_builtin;
 #ifndef __human68k__
+	int stat;
+	pid_t pid;
+	bool didfork;
 	struct termios t;
 #endif
 	av = list2array(s, dashex);
@@ -89,8 +88,36 @@ extern void exec(List *s, bool parent) {
 	   must fork no matter what.
 	 */
 #ifdef __human68k__
-	pid = 0;
-	didfork = FALSE;
+	returning = parent;
+
+	if (!returning)
+		setsigdefaults(FALSE);
+	
+	savedirs();
+	doredirs();
+
+/* null commands performed for redirections */
+	if (*av == NULL || b != NULL) {
+		if (b != NULL)
+			(*b)(av);
+		undoredirs();
+		pop_cmdarg(TRUE);
+		return;
+	}
+/* on human68k,  must use spawnve() */
+	{
+		int ret = spawnve(P_WAIT, path, (char * const *) av, (char * const *) ev);
+		undoredirs();
+		if (ret < 0) {
+			uerror(*av);
+			setstatus(-1, 1<<8);
+		} else {
+			setstatus(-1, ret<<8);
+		}
+		sigchk();
+		pop_cmdarg(TRUE);
+		return;
+	}
 #else
 	if ((parent && (b == NULL || redirq != NULL)) || outstanding_cmdarg()) {
 		if (interactive) {
@@ -103,7 +130,7 @@ extern void exec(List *s, bool parent) {
 		pid = 0;
 		didfork = FALSE;
 	}
-#endif
+
 	returning = (!didfork && parent);
 
 	switch (pid) {
@@ -114,47 +141,20 @@ extern void exec(List *s, bool parent) {
 	case 0:
 		if (!returning)
 			setsigdefaults(FALSE);
-#ifndef __human68k__
 		pop_cmdarg(FALSE);
-#endif
-#ifdef __human68k__
-		savedirs();
-#endif
 		doredirs();
 
 /* null commands performed for redirections */
 		if (*av == NULL || b != NULL) {
 			if (b != NULL)
 				(*b)(av);
-#ifdef __human68k__
-			undoredirs();
-			pop_cmdarg(TRUE);
-			return;
-#else
 			if (returning)
 				return;
 
 			rc_exit(getstatus());
-#endif
 		}
-/* on human68k,  must use spawnve() */
-#ifdef __human68k__
-		{
-			int ret = spawnve(P_WAIT, path, (char * const *) av, (char * const *) ev);
-			undoredirs();
-			if (ret < 0) {
-				uerror(*av);
-				setstatus(-1, 1);
-			} else {
-				setstatus(-1, ret);
-			}
-			sigchk();
-			pop_cmdarg(TRUE);
-			return;
-		}
-#else
+
 		rc_execve(path, av, ev);
-#endif
 
 #ifdef DEFAULTINTERP
 		if (errno == ENOEXEC) {
@@ -171,9 +171,7 @@ extern void exec(List *s, bool parent) {
 		redirq = NULL;
 		rc_wait4(pid, &stat, TRUE);
 		if (interactive && WIFSIGNALED(stat)) {
-#ifndef __human68k__
 			tcsetattr(0, TCSANOW, &t);
-#endif
 		}
 		setstatus(-1, stat);
 		/*
@@ -193,4 +191,5 @@ extern void exec(List *s, bool parent) {
 		nl_on_intr = TRUE;
 		pop_cmdarg(TRUE);
 	}
+#endif
 }
