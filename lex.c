@@ -91,9 +91,16 @@ extern bool quotep(char *s, bool dollar) {
 	const char *meta;
 
 	meta = dollar ? dnw : q;
-	while ((c = *s++))
+	while ((c = (unsigned char)*s++)) {
+#ifdef __human68k__
+		if (is_sjis1(c) && *s != '\0' && is_sjis2((unsigned char)*s)) {
+			s++;
+			continue;
+		}
+#endif
 		if (meta[c])
 			return TRUE;
+	}
 	return FALSE;
 }
 
@@ -127,10 +134,23 @@ top:	while ((c = gchar()) == ' ' || c == '\t')
 		i = 0;
 	read:	do {
 			buf[i++] = c;
-			if (c == '?' || c == '[' || c == '*')
-				saw_meta = TRUE;
 			if (i >= bufsize)
 				buf = realbuf = erealloc(buf, bufsize *= 2);
+#ifdef __human68k__
+			if (is_sjis1((unsigned char)c)) {
+				int c2 = gchar();
+				if (c2 != EOF && is_sjis2((unsigned char)c2)) {
+					buf[i++] = c2;
+					if (i >= bufsize)
+						buf = realbuf = erealloc(buf, bufsize *= 2);
+					continue;
+				}
+				if (c2 != EOF)
+					ugchar(c2);
+			}
+#endif
+			if (c == '?' || c == '[' || c == '*')
+				saw_meta = TRUE;
 		} while ((c = gchar()) != EOF && !meta[(unsigned char) c]);
 		while (c == '\\') {
 			if ((c = gchar()) == '\n') {
@@ -170,8 +190,19 @@ top:	while ((c = gchar()) == ' ' || c == '\t')
 			char *r, *s;
 
 			y->word.m = nalloc(strlen(buf) + 1);
-			for (r = buf, s = y->word.m; *r != '\0'; r++, s++)
-				*s = (*r == '?' || *r == '[' || *r == '*');
+			for (r = buf, s = y->word.m; *r != '\0'; ) {
+#ifdef __human68k__
+				if (is_sjis_pair(r)) {
+					*s++ = 0;
+					*s++ = 0;
+					r += 2;
+					continue;
+				}
+#endif
+				*s++ = (*r == '?' || *r == '[' || *r == '*');
+				r++;
+			}
+			*s = '\0';
 		} else {
 			y->word.m = NULL;
 		}
@@ -220,8 +251,24 @@ top:	while ((c = gchar()) == ' ' || c == '\t')
 			}
 			if (i >= bufsize)
 				buf = realbuf = erealloc(buf, bufsize *= 2);
-		}
-		ugchar(c);
+#ifdef __human68k__
+			if (is_sjis1((unsigned char)c)) {
+				int c2 = gchar();
+				if (c2 == EOF) {
+					w = NW;
+					scanerror("eof in quoted string");
+					return HUH;
+				}
+				if (is_sjis2((unsigned char)c2)) {
+					buf[i++] = c2;
+					if (i >= bufsize)
+						buf = realbuf = erealloc(buf, bufsize *= 2);
+				} else {
+					ugchar(c2);
+				}
+			}
+#endif
+		}		ugchar(c);
 		buf[i] = '\0';
 		y->word.w = ncpy(buf);
 		y->word.m = NULL;

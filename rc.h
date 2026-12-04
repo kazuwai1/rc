@@ -175,6 +175,46 @@ enum {
 #define streq(x, y) (*(x) == *(y) && strcmp(x, y) == 0)
 #define conststrlen(x) (sizeof (x) - 1)
 
+/* SJIS character handling */
+#ifdef __human68k__
+static inline bool is_sjis1(unsigned char c) {
+	return (c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFC);
+}
+static inline bool is_sjis2(unsigned char c) {
+	return (c >= 0x40 && c <= 0x7E) || (c >= 0x80 && c <= 0xFC);
+}
+static inline bool is_sjis_pair(const char *p) {
+	return is_sjis1((unsigned char)p[0]) && is_sjis2((unsigned char)p[1]);
+}
+/* 文字列 s 内の最後の '/', '\\', ':' の直後のポインタを返す（SJIS 2バイト目を誤認しない） */
+static inline char *sjis_basename(const char *s) {
+	const char *base = s;
+	while (*s != '\0') {
+		if (is_sjis_pair(s)) {
+			s += 2;
+		} else {
+			if (*s == '/' || *s == '\\' || *s == ':')
+				base = s + 1;
+			s++;
+		}
+	}
+	return (char *)base;
+}
+/* 文字列 s の最後の「1バイト文字」を返す（末尾がSJIS2バイト目なら '\0' を返す） */
+static inline char sjis_last_ascii(const char *s) {
+	char last = '\0';
+	while (*s != '\0') {
+		if (is_sjis_pair(s)) {
+			last = '\0';
+			s += 2;
+		} else {
+			last = *s++;
+		}
+	}
+	return last;
+}
+#endif
+
 /* rc prototypes */
 
 /* main.c */

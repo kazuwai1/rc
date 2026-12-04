@@ -49,18 +49,14 @@ static int ingidset(gid_t g) {
 static char *find_with_ext(char *test, struct stat *stp) {
 	static const char *extletter[] = { ".r", ".R", ".z", ".Z", ".x", ".X", NULL };
 	size_t base_len = strlen(test);
-	char *p, *base;
+	char *base;
 
 	/* 1. 入力された名前のままチェック (例: ls.x や拡張子なしスクリプト) */
 	if (rc_access(test, FALSE, stp))
 		return test;
 
 	/* ベースネーム（最後の '/', '\\', ':' の後ろ）を特定 */
-	base = test;
-	for (p = test; *p != '\0'; p++) {
-		if (*p == '/' || *p == '\\' || *p == ':')
-			base = p + 1;
-	}
+	base = sjis_basename(test);
 
 	/* 2. ベースネームに拡張子（'.'）がない場合のみ、.r -> .z -> .x を順に付与してチェック */
 	if (strchr(base, '.') == NULL) {
@@ -170,14 +166,14 @@ extern char *which(char *name, bool verbose) {
 			efree(test);
 			test = ealloc(testlen = need);
 		}
-		if (*path->w == '\0') {
+			if (*path->w == '\0') {
 			strcpy(test, name);
 		} else {
 			char last;
 			strcpy(test, path->w);
-			last = test[strlen(test) - 1];
+			last = sjis_last_ascii(test);
 			if (last != '/' && last != '\\') {
-				strcat(test, "/"); /* あるいは "\\" */
+				strcat(test, "/");
 			}
 			strcat(test, name);
 		}

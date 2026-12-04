@@ -79,7 +79,7 @@ extern List *concat(List *s1, List *s2) {
 				memzero(&r->m[x], y);
 			else
 				memcpy(&r->m[x], s2->m, y);
-			r->m[z] = 0;
+			r->m[z - 1] = 0; /* 修正: r->m[z] は1バイト範囲外 */
 		}
 		if (n1 > 1)
 			s1 = s1->n;
@@ -186,7 +186,9 @@ static List *bqinput(List *ifs, int fd) {
 	size_t remain;
 	char isifs[256];
 	int n, state; /* a simple FSA is used to read in data */
-
+#ifdef __human68k__
+	bool sjis_trail = FALSE;
+#endif
 	memzero(isifs, sizeof isifs);
 	for (isifs['\0'] = TRUE; ifs != NULL; ifs = ifs->n)
 		for (s = ifs->w; *s != '\0'; s++)
@@ -226,7 +228,22 @@ static List *bqinput(List *ifs, int fd) {
 			}
 		}
 		remain -= n;
-		for (bufend = &end[n]; end < bufend; end++)
+		for (bufend = &end[n]; end < bufend; end++) {
+#ifdef __human68k__
+			if (sjis_trail) {
+				sjis_trail = FALSE;
+				continue;
+			}
+			if (is_sjis1(*(unsigned char *)end)) {
+				if (state == 0) {
+					state = 1;
+					r->w = end;
+					r->m = NULL;
+				}
+				sjis_trail = TRUE;
+				continue;
+			}
+#endif
 			if (state == 0) {
 				if (!isifs[*(unsigned char *)end]) {
 					state = 1;
@@ -243,6 +260,7 @@ static List *bqinput(List *ifs, int fd) {
 					r->m = NULL;
 				}
 			}
+		}
 	}
 	if (state == 1) { /* terminate last string */
 		*end = '\0';
@@ -273,7 +291,7 @@ static List *backq(Node *ifs, Node *n) {
 
 	save_redirq = redirq;
 	redirq = NULL;
-	walk(n, FALSE);
+	walk(n, TRUE);
 	redirq = save_redirq;
 
 	/* 以前はここでflush()していたが、fprint は即時 writeall するため flush は不要 */

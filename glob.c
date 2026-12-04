@@ -29,6 +29,12 @@ static List *doglob(char *, char *);
 static List *lglob(List *, char *, char *, size_t);
 static List *sort(List *);
 
+#ifdef __human68k__
+static inline bool is_sep(char c) {
+	return c == '/' || c == '\\';
+}
+#endif
+
 /*
    Matches a list of words s against a list of patterns p. Returns true iff
    a pattern in p matches a word in s. () matches (), but otherwise null
@@ -110,9 +116,9 @@ static List *dmatch(char *d, char *p, char *m) {
 
 	if (matched) {
 #ifdef __human68k__
-		size_t dlen = strlen(d);
+		char last = sjis_last_ascii(d);
 		char *path;
-		if (dlen > 0 && (d[dlen - 1] == '/' || d[dlen - 1] == ':'))
+		if (last == '/' || last == '\\' || last == ':')
 			path = nprint("%s%s", d, p);
 		else
 			path = nprint("%s/%s", d, p);
@@ -196,9 +202,9 @@ static List *lglob(List *s, char *p, char *m, size_t slashcount) {
 			foo.m = NULL;
 			foo.n = NULL;
 #ifdef __human68k__
-			if (!(s->w[0] == '/' && s->w[1] == '\0') &&
+			if (!(is_sep(s->w[0]) && s->w[1] == '\0') &&
 			    !(isalpha((unsigned char)s->w[0]) && s->w[1] == ':' &&
-			      (s->w[2] == '\0' || (s->w[2] == '/' && s->w[3] == '\0'))))
+			      (s->w[2] == '\0' || (is_sep(s->w[2]) && s->w[3] == '\0'))))
 #else
 			if (!(s->w[0] == '/' && s->w[1] == '\0')) /* need to separate */
 #endif
@@ -246,7 +252,7 @@ static List *doglob(char *w, char *m) {
 		*md++ = *m++;
 		*d++ = *s++;
 		*md++ = *m++;
-		if (*s == '/') {
+		if (is_sep(*s)) {
 			*d++ = *s++;
 			*md++ = *m++;
 		}
@@ -258,7 +264,65 @@ static List *doglob(char *w, char *m) {
 		if (*s == '\0')
 			goto end;
 	} else {
-#endif
+		while (*s != '\0') {
+			if (is_sjis_pair(s)) {
+				*d++ = *s++;
+				*md++ = *m++;
+				*d++ = *s++;
+				*md++ = *m++;
+				continue;
+			}
+			if (is_sep(*s))
+				break;
+			*d++ = *s++; /* get first directory component */
+			*md++ = *m++;
+		}
+		*d = '\0';
+		/*
+		   Special case: no slashes in the pattern, i.e., open the current directory.
+		   Remember that w cannot consist of slashes alone (the other way *s could be
+		   zero) since doglob gets called iff there's a metacharacter to be matched
+		*/
+		if (*s == '\0') {
+			matched = dmatch(".", dir, metadir);
+			goto end;
+		}
+		if (is_sep(*w)) {
+			firstdir.w = dir;
+			firstdir.m = metadir;
+			firstdir.n = NULL;
+			matched = &firstdir;
+		} else {
+			/*
+			   we must glob against current directory,
+			   since the first character is not a slash.
+			*/
+			matched = dmatch(".", dir, metadir);
+		}
+	}
+	do {
+		size_t slashcount;
+		sigchk();
+		for (slashcount = 0; is_sep(*s); s++, m++)
+			slashcount++; /* skip slashes */
+		while (*s != '\0') {
+			if (is_sjis_pair(s)) {
+				*p++ = *s++;
+				*mp++ = *m++;
+				*p++ = *s++;
+				*mp++ = *m++;
+				continue;
+			}
+			if (is_sep(*s))
+				break;
+			*p++ = *s++;
+			*mp++ = *m++; /* get pattern */
+		}
+		*p = '\0';
+		matched = lglob(matched, pattern, metapattern, slashcount);
+		p = pattern, mp = metapattern;
+	} while (*s != '\0');
+#else
 	while (*s != '/' && *s != '\0') {
 		*d++ = *s++; /* get first directory component */
 		*md++ = *m++;
@@ -285,9 +349,6 @@ static List *doglob(char *w, char *m) {
 		*/
 		matched = dmatch(".", dir, metadir);
 	}
-#ifdef __human68k__
-	}
-#endif
 	do {
 		size_t slashcount;
 		sigchk();
@@ -299,6 +360,7 @@ static List *doglob(char *w, char *m) {
 		matched = lglob(matched, pattern, metapattern, slashcount);
 		p = pattern, mp = metapattern;
 	} while (*s != '\0');
+#endif
 end:	if (matched == NULL) {
 		matched = nnew(List);
 		matched->w = w;

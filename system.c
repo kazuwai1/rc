@@ -42,7 +42,11 @@ extern void writeall(int fd, char *buf, size_t remain) {
 extern int rc_read(int fd, char *buf, size_t count) {
 	int r = _dos_read(fd, buf, (int)count);
 	if (r < 0) {
-		errno = EIO;
+		switch (r) {
+		case -6:  errno = EBADF; break;
+		case -14: errno = EINVAL; break;
+		default:  errno = EIO; break;
+		}
 		return -1;
 	}
 	return r;

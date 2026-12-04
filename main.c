@@ -120,8 +120,9 @@ quitopts:
 			int fd;
 			size_t hlen = strlen(home->w);
 			const char *suffix;
+			char last = sjis_last_ascii(home->w);
 
-			if (home->w[hlen - 1] == '/' || home->w[hlen - 1] == '\\') {
+			if (last == '/' || last == '\\') {
 				suffix = ".rcrc";
 			} else if (hlen >= 3 && isalpha((unsigned char)home->w[0]) &&
 			           home->w[1] == ':' && home->w[2] == '\\') {
@@ -129,7 +130,7 @@ quitopts:
 			} else {
 				suffix = "/.rcrc";
 			}
-
+			
 			rcrc = concat(home, word((char *)suffix, NULL))->w;
 			fd = rc_open(rcrc, rFrom);
 			if (fd == -1) {

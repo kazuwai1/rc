@@ -139,14 +139,13 @@ static int make_heretmp(const char *data, size_t len, char **out_path) {
 	const char *tmpdir = getenv("TEMP");
 	char path[128];
 	int fd;
-	size_t dlen;
 
 	if (tmpdir == NULL || *tmpdir == '\0')
 		tmpdir = getenv("TMP");
 
 	if (tmpdir != NULL && *tmpdir != '\0') {
-		dlen = strlen(tmpdir);
-		if (tmpdir[dlen - 1] == '/' || tmpdir[dlen - 1] == '\\')
+		char last = sjis_last_ascii(tmpdir);
+		if (last == '/' || last == '\\')
 			snprintf(path, sizeof(path), "%src%04x%02x.tmp", tmpdir, (unsigned int)getpid() & 0xffff, tmp_seq++ & 0xff);
 		else
 			snprintf(path, sizeof(path), "%s/rc%04x%02x.tmp", tmpdir, (unsigned int)getpid() & 0xffff, tmp_seq++ & 0xff);
@@ -259,7 +258,6 @@ extern int push_tmp_redir(int target_fd, char **out_path) {
 	const char *tmpdir = getenv("TEMP");
 	char path[128];
 	int fd, saved;
-	size_t dlen;
 
 	if (redir_depth >= MAX_REDIR_DEPTH || num_saved_fds >= MAX_SAVED_FDS)
 		return -1;
@@ -268,15 +266,15 @@ extern int push_tmp_redir(int target_fd, char **out_path) {
 		tmpdir = getenv("TMP");
 
 	if (tmpdir != NULL && *tmpdir != '\0') {
-		dlen = strlen(tmpdir);
-		if (tmpdir[dlen - 1] == '/' || tmpdir[dlen - 1] == '\\')
+		char last = sjis_last_ascii(tmpdir);
+		if (last == '/' || last == '\\')
 			snprintf(path, sizeof(path), "%src%04x%02x.tmp", tmpdir, (unsigned int)getpid() & 0xffff, tmp_seq++ & 0xff);
 		else
 			snprintf(path, sizeof(path), "%s/rc%04x%02x.tmp", tmpdir, (unsigned int)getpid() & 0xffff, tmp_seq++ & 0xff);
 	} else {
 		snprintf(path, sizeof(path), "rc%04x%02x.tmp", (unsigned int)getpid() & 0xffff, tmp_seq++ & 0xff);
 	}
-
+	
 	fd = rc_open(path, rCreate);
 	if (fd < 0)
 		return -1;

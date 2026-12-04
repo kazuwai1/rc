@@ -1,0 +1,106 @@
+# Shift_JIS 総合テストスクリプト（最終版）
+pass = 0
+fail = 0
+
+fn assert_eq {
+	if (~ $2 $3) {
+		pass = `{expr $pass + 1}
+		echo 'PASS:' $1
+	} else {
+		fail = `{expr $fail + 1}
+		echo 'FAIL:' $1 'expected=[' ^ $3 ^ '] actual=[' ^ $2 ^ ']'
+	}
+}
+
+fn assert_match {
+	if (~ $2 $3) {
+		pass = `{expr $pass + 1}
+		echo 'PASS:' $1
+	} else {
+		fail = `{expr $fail + 1}
+		echo 'FAIL:' $1 'str=[' ^ $2 ^ '] pat=[' ^ $3 ^ ']'
+	}
+}
+
+echo '=== 1. lex.c ==='
+w_unquoted = 表示ソゼペ予噂ポ
+w_quoted = '表示ソゼペ予噂ポ'
+assert_eq '非クォートとクォートのダメ文字一致' $"w_unquoted $"w_quoted
+
+w_cont = (表\
+ソ)
+assert_eq 'ダメ文字直後の行継続' $"w_cont '表 ソ'
+
+re_eval = `{whatis w_unquoted}
+assert_eq 'quotep による変数再定義文字列' $"re_eval 'w_unquoted=''表示ソゼペ予噂ポ'''
+
+echo '=== 2. match.c ==='
+if (~ '表' ?) {
+	pass = `{expr $pass + 1}
+	echo 'PASS: ? が全角1文字(表)にマッチ'
+} else {
+	fail = `{expr $fail + 1}
+	echo 'FAIL: ? が全角1文字(表)にマッチ'
+}
+
+if (~ '表示' ??) {
+	pass = `{expr $pass + 1}
+	echo 'PASS: ?? が全角2文字(表示)にマッチ'
+} else {
+	fail = `{expr $fail + 1}
+	echo 'FAIL: ?? が全角2文字(表示)にマッチ'
+}
+
+if (~ 'あいうソえお' *ソ*) {
+	pass = `{expr $pass + 1}
+	echo 'PASS: * とダメ文字(ソ)の組み合わせ'
+} else {
+	fail = `{expr $fail + 1}
+	echo 'FAIL: * とダメ文字(ソ)の組み合わせ'
+}
+
+if (~ 'ペ' [ゼペ]) {
+	pass = `{expr $pass + 1}
+	echo 'PASS: [ゼペ] 文字クラスマッチ'
+} else {
+	fail = `{expr $fail + 1}
+	echo 'FAIL: [ゼペ] 文字クラスマッチ'
+}
+
+if (~ 'ソ' [ア-ン]) {
+	pass = `{expr $pass + 1}
+	echo 'PASS: [ア-ン] 範囲マッチ(ソ)'
+} else {
+	fail = `{expr $fail + 1}
+	echo 'FAIL: [ア-ン] 範囲マッチ(ソ)'
+}
+
+echo '=== 3. glom.c ==='
+c_str = '表' ^ 'ソ'
+assert_eq 'ダメ文字同士の concat' $"c_str '表ソ'
+
+ifs = (' ' \ '
+') {
+	bq_res = `{echo '表示\ソ'}
+	assert_eq 'ifs に \ がある時のバッククォート分割(1)' $bq_res(1) '表示'
+	assert_eq 'ifs に \ がある時のバッククォート分割(2)' $bq_res(2) 'ソ'
+}
+
+echo '=== 4. glob.c ==='
+tmpdir = '_tmp_表ソ'
+rm -rf $tmpdir
+mkdir $tmpdir
+echo 'data' > $tmpdir ^ '\' ^ 'ファイルソ.txt'
+
+globbed = _tmp_表ソ\*.txt
+assert_eq 'ダメ文字ディレクトリ配下の \ グロブ展開' $"globbed '_tmp_表ソ/ファイルソ.txt'
+
+rm -rf $tmpdir
+
+echo '=============================='
+echo '結果: PASS=' ^ $pass 'FAIL=' ^ $fail
+if (~ $fail 0) {
+	echo 'ALL TESTS PASSED!'
+} else {
+	echo 'SOME TESTS FAILED!'
+}

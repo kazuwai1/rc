@@ -454,12 +454,14 @@ extern Node *parseline(char *extdef) {
 /* close file descriptors after a fork() */
 
 extern void closefds() {
+#ifndef __human68k__
 	Input *i;
 	for (i = istack; i != itop; --i)	/* close open scripts */
 		if (i->t == iFd && i->fd > 2) {
 			rc_close(i->fd);
 			i->fd = -1;
 		}
+#endif
 }
 
 /* print (or set) prompt(2) */
