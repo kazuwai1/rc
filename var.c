@@ -151,6 +151,18 @@ extern void starassign(char *dollarzero, char **a, bool stack) {
 /* (ugly name, huh?) assign a colon-separated value to a variable (e.g., PATH) from a List (e.g., path) */
 
 #ifdef __human68k__
+static void sjis_tr_sep(char *s, char from, char to) {
+	while (*s != '\0') {
+		if (is_sjis_pair(s)) {
+			s += 2;
+		} else {
+			if (*s == from)
+				*s = to;
+			s++;
+		}
+	}
+}
+
 static void semicolonassign(char *name, List *def, bool stack) {
 	List dud;
 	if (def == NULL) {
@@ -158,6 +170,7 @@ static void semicolonassign(char *name, List *def, bool stack) {
 		return;
 	}
 	dud.w = nprint("%-L", def, ";");
+	sjis_tr_sep(dud.w, '/', '\\');
 	dud.n = NULL;
 	varassign(name, &dud, stack);
 }
@@ -189,11 +202,13 @@ static void listassign2(char *name, List *def, bool stack) {
 	while ((w = strchr(v, ';')) != NULL) {
 		*w = '\0';
 		r->w = ncpy(v);
+		sjis_tr_sep(r->w, '\\', '/');
 		*w = ';';
 		v = w + 1;
 		r = r->n = nnew(List);
 	}
 	r->w = ncpy(v);
+	sjis_tr_sep(r->w, '\\', '/');
 	r->n = NULL;
 	varassign(name, val, stack);
 }
