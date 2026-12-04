@@ -1,0 +1,50 @@
+# test-x68k 配下の Shift_JIS テストスイート一括実行ランナー
+# 文字コードを Shift_JIS (CP932) で保存し、以下のいずれかで実行してください:
+#   rc test-x68k/run_all.rc
+#   (test-x68k フォルダ内で) rc run_all.rc または . run_all.rc
+
+# 実行元のディレクトリ位置を自動判定 (ルートからでも test-x68k 内からでも実行可能)
+if (test -f test-x68k/test_sjis.rc) {
+	testdir = 'test-x68k'
+} else if (test -f test_sjis.rc) {
+	testdir = '.'
+} else {
+	echo 'ERROR: テストスクリプトが見つかりません。リポジトリルートまたは test-x68k 内で実行してください。'
+	return 1
+}
+
+suites = (
+	test_sjis.rc
+	test_which_sjis.rc
+	test_redir_sjis.rc
+)
+
+suite_pass = 0
+suite_fail = 0
+failed_list = ()
+
+echo '========================================'
+echo 'Human68k rc Shift_JIS テストスイート開始'
+echo '========================================'
+
+for (s in $suites) {
+	target = $testdir ^ '/' ^ $s
+	echo ''
+	echo '>>> 実行中:' $target
+	if (rc $target) {
+		suite_pass = `{expr $suite_pass + 1}
+	} else {
+		suite_fail = `{expr $suite_fail + 1}
+		failed_list = ($failed_list $s)
+		echo '!!! FAILED SUITE:' $s
+	}
+}
+
+echo ''
+echo '========================================'
+echo '総合結果: PASS=' ^ $suite_pass 'FAIL=' ^ $suite_fail
+if (~ $suite_fail 0) {
+	echo 'ALL TEST SUITES PASSED!'
+} else {
+	echo 'FAILED SUITES:' $failed_list
+}

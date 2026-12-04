@@ -16,24 +16,39 @@ fn assert_eq {
 
 echo '=== 5. which.c & exec.c: ダメ文字フォルダ内の外部コマンド検索・起動 ==='
 
-# 既存の外部コマンド(echo.x または expr.x)を $path から探す
+# 既存の外部コマンド(expr.x)を $path から探す
 src_cmd = `{whatis -p expr}
 if (~ $#src_cmd 0) {
 	echo 'SKIP: expr.x が $path に見つからないためテストを中止します'
 	exit 1
 }
 
+# ITA TOOLBOX の cp に渡すため '\' を '/' に変換（外部コマンド sed/tr を使わず組み込みの ifs で変換）
+ifs = '\' {
+	parts = `{echo -n $src_cmd}
+}
+src_cmd_slash = $^parts
+# ifs = '\' で分割された要素を '/' で再結合
+src_cmd_slash = ''
+for (p in $parts) {
+	if (~ $src_cmd_slash '') {
+		src_cmd_slash = $p
+	} else {
+		src_cmd_slash = $src_cmd_slash ^ '/' ^ $p
+	}
+}
+
 # 1. 末尾がダメ文字(0x5C)のディレクトリ名: _tmp_表
 tmpdir1 = '_tmp_表'
 rm -rf $tmpdir1
 mkdir $tmpdir1
-cp C:/USRBIN/expr.x _tmp_表/テストソ.x
+cp $src_cmd_slash _tmp_表/テストソ.x
 
 # 2. 途中にドットを含み末尾がダメ文字のディレクトリ名: _tmp_表.dir
 tmpdir2 = '_tmp_表.dir'
 rm -rf $tmpdir2
 mkdir $tmpdir2
-cp C:/USRBIN/expr.x _tmp_表.dir/計算予.x
+cp $src_cmd_slash _tmp_表.dir/計算予.x
 
 oldpath = ($path)
 path = ($tmpdir1 $tmpdir2 $path)
@@ -56,6 +71,40 @@ assert_eq 'ダメ文字フォルダを含む相対パス起動' $"res_d '99'
 
 path = ($oldpath)
 rm -rf $tmpdir1 $tmpdir2
+
+echo '=== 5.5. var.c: path<>PATH / cdpath<>CDPATH 区切り文字相互変換 ==='
+save_path = ($path)
+save_cdpath = ($cdpath)
+
+# 実際に使われている $path(1) から有効なドライブ名 (例: 'C:') を取得
+ifs = ':' {
+	drv_parts = `{echo -n $save_path(1)}
+}
+if (~ $#drv_parts 0 || ~ $drv_parts(1) '') {
+	drv = 'C:'
+} else {
+	drv = $drv_parts(1) ^ ':'
+}
+
+# path (/) -> PATH (\) の変換（ダメ文字の 0x5C を壊さないか）
+path = ($drv ^ '/ツール/表' $drv ^ '/ソ/bin')
+res_p2P = $"PATH
+path = ($save_path)
+assert_eq 'path -> PATH 変換(ダメ文字保持)' $"res_p2P ($drv ^ '\ツール\表;' ^ $drv ^ '\ソ\bin')
+
+# PATH (\) -> path (/) の逆変換（ダメ文字の 0x5C が / に化けないか）
+PATH = $drv ^ '\作業\表;' ^ $drv ^ '\テスト\ソ'
+res_P2p1 = $path(1)
+res_P2p2 = $path(2)
+path = ($save_path)
+assert_eq 'PATH -> path 変換(1要素目)' $"res_P2p1 ($drv ^ '/作業/表')
+assert_eq 'PATH -> path 変換(2要素目)' $"res_P2p2 ($drv ^ '/テスト/ソ')
+
+# cdpath <-> CDPATH の相互変換
+cdpath = ($drv ^ '/データ/表' $drv ^ '/保管/ソ')
+res_c2C = $"CDPATH
+cdpath = ($save_cdpath)
+assert_eq 'cdpath -> CDPATH 変換' $"res_c2C ($drv ^ '\データ\表;' ^ $drv ^ '\保管\ソ')
 
 echo '=============================='
 echo '結果: PASS=' ^ $pass 'FAIL=' ^ $fail
