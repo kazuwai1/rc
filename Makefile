@@ -18,7 +18,7 @@ STATUS1 = 256
 srcdir = .
 VPATH = $(srcdir)
 
-VERSION = rc-1.7.4-x68k_r1
+VERSION = rc-1.7.4-x68k_r2
 
 PREFIX = /usr/local
 MANPREFIX = $(PREFIX)/share/man
