@@ -1,0 +1,66 @@
+# ダメ文字フォルダ内の外部コマンド(.x) $path 検索・起動テスト
+# 文字コードを Shift_JIS (CP932) で保存して `rc test_which_sjis.rc` で実行してください。
+
+pass = 0
+fail = 0
+
+fn assert_eq {
+	if (~ $2 $3) {
+		pass = `{expr $pass + 1}
+		echo 'PASS:' $1
+	} else {
+		fail = `{expr $fail + 1}
+		echo 'FAIL:' $1 'expected=[' ^ $3 ^ '] actual=[' ^ $2 ^ ']'
+	}
+}
+
+echo '=== 5. which.c & exec.c: ダメ文字フォルダ内の外部コマンド検索・起動 ==='
+
+# 既存の外部コマンド(echo.x または expr.x)を $path から探す
+src_cmd = `{whatis -p expr}
+if (~ $#src_cmd 0) {
+	echo 'SKIP: expr.x が $path に見つからないためテストを中止します'
+	exit 1
+}
+
+# 1. 末尾がダメ文字(0x5C)のディレクトリ名: _tmp_表
+tmpdir1 = '_tmp_表'
+rm -rf $tmpdir1
+mkdir $tmpdir1
+cp C:/USRBIN/expr.x _tmp_表/テストソ.x
+
+# 2. 途中にドットを含み末尾がダメ文字のディレクトリ名: _tmp_表.dir
+tmpdir2 = '_tmp_表.dir'
+rm -rf $tmpdir2
+mkdir $tmpdir2
+cp C:/USRBIN/expr.x _tmp_表.dir/計算予.x
+
+oldpath = ($path)
+path = ($tmpdir1 $tmpdir2 $path)
+
+# テストA: $path 末尾が '表'(0x95 0x5C) でも区切り文字が補完され、拡張子なしで起動できるか
+res_a = `{テストソ 10 + 20}
+assert_eq '$path 末尾ダメ文字フォルダ内の拡張子省略起動' $"res_a '30'
+
+# テストB: 拡張子(.x)を明示して起動できるか
+res_b = `{テストソ.x 15 + 25}
+assert_eq '$path 末尾ダメ文字フォルダ内の拡張子付き起動' $"res_b '40'
+
+# テストC: ディレクトリ名にドット(_tmp_表.dir)があっても sjis_basename が正しくベースネームを判定するか
+res_c = `{計算予 7 '*' 6}
+assert_eq 'ドット入りダメ文字フォルダ内の拡張子補完起動' $"res_c '42'
+
+# テストD: 相対パス指定での起動 (isabsolute 判定 + spawnve)
+res_d = `{_tmp_表\テストソ 100 - 1}
+assert_eq 'ダメ文字フォルダを含む相対パス起動' $"res_d '99'
+
+path = ($oldpath)
+rm -rf $tmpdir1 $tmpdir2
+
+echo '=============================='
+echo '結果: PASS=' ^ $pass 'FAIL=' ^ $fail
+if (~ $fail 0) {
+	echo 'ALL WHICH/EXEC TESTS PASSED!'
+} else {
+	echo 'SOME TESTS FAILED!'
+}

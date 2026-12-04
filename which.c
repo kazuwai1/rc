@@ -142,7 +142,7 @@ extern char *which(char *name, bool verbose) {
 #endif
 #ifdef __human68k__
 	len = strlen(name);
-	if (isabsolute(name)) {
+	if (isabsolute(name) || sjis_has_pathsep(name)) {
 		size_t need = len + 5; /* '\0' + 拡張子分(".x"等) */
 		char *found;
 		if (testlen < need) {
@@ -166,14 +166,25 @@ extern char *which(char *name, bool verbose) {
 			efree(test);
 			test = ealloc(testlen = need);
 		}
-			if (*path->w == '\0') {
+		if (*path->w == '\0') {
 			strcpy(test, name);
 		} else {
 			char last;
 			strcpy(test, path->w);
 			last = sjis_last_ascii(test);
 			if (last != '/' && last != '\\') {
-				strcat(test, "/");
+				bool has_backslash = FALSE;
+				const char *p = test;
+				while (*p != '\0') {
+					if (is_sjis_pair(p)) {
+						p += 2;
+					} else {
+						if (*p == '\\')
+							has_backslash = TRUE;
+						p++;
+					}
+				}
+				strcat(test, has_backslash ? "\\" : "/");
 			}
 			strcat(test, name);
 		}

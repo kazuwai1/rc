@@ -39,7 +39,11 @@ extern void exec(List *s, bool parent) {
 	saw_builtin = saw_exec = FALSE;
 
 	do {
-		if (*av == NULL	|| isabsolute(*av))
+#ifdef __human68k__
+		if (*av == NULL || isabsolute(*av) || sjis_has_pathsep(*av))
+#else
+		if (*av == NULL || isabsolute(*av))
+#endif
 			b = NULL;
 		else if (!saw_builtin && fnlookup(*av) != NULL)
 			b = funcall;

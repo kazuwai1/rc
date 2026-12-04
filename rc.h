@@ -213,6 +213,21 @@ static inline char sjis_last_ascii(const char *s) {
 	}
 	return last;
 }
+
+/* 文字列 s 内にパス区切り ('/', '\\', ':') が含まれるか判定（SJIS 2バイト目を誤認しない） */
+static inline bool sjis_has_pathsep(const char *s) {
+	while (*s != '\0') {
+		if (is_sjis_pair(s)) {
+			s += 2;
+		} else {
+			if (*s == '/' || *s == '\\' || *s == ':')
+				return TRUE;
+			s++;
+		}
+	}
+	return FALSE;
+}
+
 #endif
 
 /* rc prototypes */
