@@ -1,0 +1,78 @@
+# SJIS ファイル名を含むリダイレクト (<, >, >>, <<, <<<) およびパイプライン検証スクリプト
+# 文字コードを Shift_JIS (CP932) で保存して `rc test-x68k/test_redir_pipe_sjis.rc` で実行してください。
+
+pass = 0
+fail = 0
+
+fn assert_eq {
+	if (~ $2 $3) {
+		pass = `{expr $pass + 1}
+		echo 'PASS:' $1
+	} else {
+		fail = `{expr $fail + 1}
+		echo 'FAIL:' $1 'expected=[' ^ $3 ^ '] actual=[' ^ $2 ^ ']'
+	}
+}
+
+echo '=== 6. リダイレクト (<, >, >>) とパイプラインの SJIS 検証 ==='
+
+tmpdir = '_tmp_redir_表ソ'
+rm -rf $tmpdir
+mkdir $tmpdir
+
+# 1. ダメ文字を含むファイル名への出力リダイレクト (>) と入力リダイレクト (<)
+f1 = $tmpdir ^ '\' ^ '出力表ソ.txt'
+echo '一行目_表示ソゼペ' > $f1
+res_out = `{cat < $f1}
+assert_eq 'ダメ文字ファイルへの > 出力と < 入力リダイレクト' $"res_out '一行目_表示ソゼペ'
+
+# 2. 追記リダイレクト (>>)
+echo '二行目_予噂ポ' >> $f1
+lines = `{cat $f1}
+assert_eq 'ダメ文字ファイルへの >> 追記(1行目)' $lines(1) '一行目_表示ソゼペ'
+assert_eq 'ダメ文字ファイルへの >> 追記(2行目)' $lines(2) '二行目_予噂ポ'
+
+# 3. パイプライン経由での SJIS データ受け渡しとダメ文字ファイルへの保存
+f2 = $tmpdir ^ '\' ^ 'パイプ結果表.txt'
+echo 'hello_表ソ_world' | cat > $f2
+res_pipe = `{cat $f2}
+assert_eq 'パイプライン処理結果のダメ文字ファイル出力' $"res_pipe 'hello_表ソ_world'
+
+# 4. ヒアドキュメント (<<) 内の SJIS ダメ文字と変数展開
+word_sjis = '展開された表ソ'
+f3 = $tmpdir ^ '\' ^ 'ヒアドキュメントソ.txt'
+cat << '終端表ソ' > $f3
+クォート終端のヒアドキュメント: $word_sjis
+ダメ文字テスト: 表示ソゼペ予噂ポ\
+終端表ソ
+ifs = '
+' {
+	hd_lines = `{cat $f3}
+}
+assert_eq 'クォート終端ヒアドキュメント(変数非展開)' $hd_lines(1) 'クォート終端のヒアドキュメント: $word_sjis'
+assert_eq 'クォート終端ヒアドキュメント(ダメ文字保持)' $hd_lines(2) 'ダメ文字テスト: 表示ソゼペ予噂ポ\'
+
+# 5. 変数展開ありのヒアドキュメント (<<)
+f4 = $tmpdir ^ '\' ^ 'ヒア展開表.txt'
+cat << 終端展開表 > $f4
+展開あり: $word_sjis^ソ と 表ソ
+終端展開表
+ifs = '
+' {
+	hd_exp = `{cat $f4}
+}
+assert_eq '変数展開ありヒアドキュメントの SJIS 展開' $"hd_exp '展開あり: 展開された表ソソ と 表ソ'
+
+# 6. ヒアストリング (<<<) の SJIS ダメ文字
+hs_res = `{cat <<< 'ヒアストリング_表示ソゼペ'}
+assert_eq 'ヒアストリング (<<<) の SJIS ダメ文字' $"hs_res 'ヒアストリング_表示ソゼペ'
+
+rm -rf $tmpdir
+
+echo '=============================='
+echo '結果: PASS=' ^ $pass 'FAIL=' ^ $fail
+if (~ $fail 0) {
+	echo 'ALL REDIR/PIPE TESTS PASSED!'
+} else {
+	echo 'SOME TESTS FAILED!'
+}

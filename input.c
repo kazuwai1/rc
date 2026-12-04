@@ -102,7 +102,7 @@ extern int gchar() {
 /* get the next character from a string. */
 
 static int stringgchar() {
-	return lastchar = (inbuf[chars_out] == '\0' ? EOF : inbuf[chars_out++]);
+	return lastchar = (inbuf[chars_out] == '\0' ? EOF : (unsigned char)inbuf[chars_out++]);
 }
 
 
@@ -243,7 +243,7 @@ static int fdgchar() {
 		history();
 	}
 
-	return lastchar = inbuf[chars_out++];
+	return lastchar = (unsigned char)inbuf[chars_out++];
 }
 
 /* read a character from a line-editing file descriptor */

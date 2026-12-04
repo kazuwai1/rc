@@ -45,6 +45,16 @@ static char *readheredoc(char *eof) {
 		nextline();
 		for (s = (unsigned char *) eof; (c = gchar()) == *s; s++)
 			;
+#ifdef __human68k__
+		if (*s == '\0' && c == '\r') {
+			int c2 = gchar();
+			if (c2 == '\n' || c2 == EOF) {
+				*t++ = '\0';
+				return buf;
+			}
+			ugchar(c2);
+		}
+#endif
 		if (*s == '\0' && (c == '\n' || c == EOF)) {
 			*t++ = '\0';
 			return buf;
@@ -95,6 +105,25 @@ static Node *parseheredoc(char *s) {
 				c = *s;
 			} else {
 				size_t len = 0;
+#ifdef __human68k__
+				s--;
+				while (*s != '\0') {
+					if (is_sjis_pair(s)) {
+						len += 2;
+						s += 2;
+					} else if (!dnw[*(unsigned char *) s]) {
+						len++;
+						s++;
+					} else {
+						break;
+					}
+				}
+				c = *(unsigned char *) s++;
+				if (c == '^')
+					c = *(unsigned char *) s;
+				else
+					s--;
+#else
 				do
 					len++;
 				while (!dnw[c = *(unsigned char *) s++]);
@@ -102,6 +131,7 @@ static Node *parseheredoc(char *s) {
 					c = *s;
 				else
 					s--;
+#endif
 				var = nalloc(len + 1);
 				var[len] = '\0';
 				memcpy(var, begin, len);
